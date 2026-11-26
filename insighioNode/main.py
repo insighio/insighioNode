@@ -205,7 +205,7 @@ except Exception as e:
     logging.exception(e, "Error executing scenario")
     # write exception to a file for debugging
     try:
-        with open("/error_log.txt") as f:
+        with open("/error_log.txt", "w") as f:
             f.write(str(e) + "\n")
     except:
         pass
