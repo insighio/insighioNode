@@ -127,11 +127,10 @@ def parse_stored_measurements_and_upload(network):
     logging.info("stored measurements found, about to upload")
 
     with mutex:
-        interupted_upload_str = utils.readFromFlagFile(storage_file_name + ".up")
+        interrupted_upload_str = utils.readFromFlagFile(storage_file_name + ".up")
         stored_measurements_str = utils.readFromFlagFile(storage_file_name)
-        utils.copyFlagFile(storage_file_name, storage_file_name + ".up")
-        utils.deleteFlagFile(storage_file_name)
-        stored_measurements_str += "\n" + interupted_upload_str
+        utils.renameFlagFile(storage_file_name, storage_file_name + ".up")
+        stored_measurements_str += "\n" + interrupted_upload_str
 
     uploaded_measurement_count = 0
 
