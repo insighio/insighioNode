@@ -2,45 +2,87 @@ import logging
 
 from . import cfg
 import json
+import uos
 import utils
 import utime
 import _thread
 
 storage_file_name = "measurements.log"
-MAX_NUMBER_OF_FORCED_MESSAGES = 1000
-
+queue_dir = "measurements.queue"
 message_buffer_size = cfg.get("_BATCH_UPLOAD_MESSAGE_BUFFER")
-
 mutex = _thread.allocate_lock()
 
 from device_info.rtc import system_time, _ESP32_SYS_TIME_OFFSET
 
 
+def _queue_path(name=""):
+    return utils.decorateFlagPath(queue_dir + ("/" + name if name else ""))
+
+
+def _queue_files():
+    try:
+        return uos.listdir(_queue_path())
+    except OSError as e:
+        if e.args and e.args[0] == 2:
+            return []
+        raise
+
+
+def _record_ids(files):
+    return sorted({name.split(".")[0] for name in files if name.endswith(".msg") or name.endswith(".updated")})
+
+
+def _recover_temporary_records(files):
+    for name in files:
+        if not name.endswith(".tmp") or not name[:-4].isdigit():
+            continue
+        record_id = name[:-4]
+        temporary = _queue_path(name)
+        try:
+            with open(temporary, "r") as source:
+                data = json.load(source)
+            if not isinstance(data, dict):
+                raise ValueError("Measurement is not an object")
+        except ValueError as e:
+            logging.exception(e, "Removing incomplete measurement [{}]".format(record_id))
+            uos.remove(temporary)
+            continue
+
+        updated = _queue_path(record_id + ".updated")
+        if utils.existsFile(updated):
+            uos.remove(temporary)
+        else:
+            suffix = ".updated" if utils.existsFile(_queue_path(record_id + ".msg")) else ".msg"
+            uos.rename(temporary, _queue_path(record_id + suffix))
+            logging.info("Recovered interrupted measurement [{}]".format(record_id))
+    return _queue_files()
+
+
+def _legacy_count(name):
+    path = utils.decorateFlagPath(name)
+    try:
+        with open(path, "r") as source:
+            return sum(1 for line in source if line.strip())
+    except OSError as e:
+        if e.args and e.args[0] == 2:
+            return 0
+        raise
+
+
 def buffered_measurements_count():
-    return utils.countFlagFileLines(storage_file_name)
-
-
-def calculate_MAX_NUMBER_OF_FORCED_MESSAGES():
-    global MAX_NUMBER_OF_FORCED_MESSAGES
-    current_message_count = buffered_measurements_count()
-    file_size = utils.getFlagFileSize(storage_file_name)
-    logging.debug("Current file size: {}".format(file_size))
-
-    if current_message_count == 0:
-        MAX_NUMBER_OF_FORCED_MESSAGES = 1000
-    else:
-        average_message_size = file_size // current_message_count if current_message_count > 0 else 0
-        MAX_NUMBER_OF_FORCED_MESSAGES = utils.getFreeSpace() // average_message_size if average_message_size > 0 else 1000
-        MAX_NUMBER_OF_FORCED_MESSAGES -= 1
-        logging.debug("Updated MAX_NUMBER_OF_FORCED_MESSAGES to {}".format(MAX_NUMBER_OF_FORCED_MESSAGES))
+    with mutex:
+        return (
+            len(_record_ids(_recover_temporary_records(_queue_files())))
+            + _legacy_count(storage_file_name)
+            + _legacy_count(storage_file_name + ".up")
+        )
 
 
 def timestamp_measurements(measurements, round_seconds=False):
     epoch, valid = system_time()
 
-    # Friday, April 15, 2022
     if valid:
-        measurements["dt"] = {"value": epoch - (epoch % 60 if round_seconds else 0)}  # time offset 1970 -> 2000
+        measurements["dt"] = {"value": epoch - (epoch % 60 if round_seconds else 0)}
     else:
         measurements["diff_dt"] = {"value": utime.time()}
 
@@ -48,136 +90,163 @@ def timestamp_measurements(measurements, round_seconds=False):
 def update_timestamp_based_on_diff_dt(measurements, round_seconds=False):
     epoch, valid = system_time()
 
-    # Friday, April 15, 2022
     if "diff_dt" in measurements and "dt" not in measurements:
         if valid:
-            # get time jump offset (seconds)
             epoch_diff = utils.readFromFlagFile("/epoch_diff")
             try:
                 epoch_diff = int(epoch_diff)
             except:
                 epoch_diff = 0
 
-            # need to ensure that epoch_diff is always correct!
             measurement_timestamp = _ESP32_SYS_TIME_OFFSET + epoch_diff + measurements["diff_dt"]["value"]
             measurements["dt"] = {
                 "value": measurement_timestamp - (measurement_timestamp % 60 if round_seconds else 0)
-            }  # time offset 1970 -> 2000
+            }
 
         measurements["time_diff"] = {"value": measurements["diff_dt"]["value"]}
-
         del measurements["diff_dt"]
 
 
-def store_measurement(measurements, force_store=False):
-    global mutex
-    number_of_measurements = buffered_measurements_count()
-    logging.info("Message #" + str(number_of_measurements))
+def _write_record(record_id, suffix, measurements):
+    temporary = _queue_path(record_id + ".tmp")
+    destination = _queue_path(record_id + suffix)
+    try:
+        data = json.dumps(measurements).encode("utf-8")
+        with open(temporary, "wb") as target:
+            if target.write(data) != len(data):
+                raise OSError("Incomplete measurement write")
+        uos.rename(temporary, destination)
+        return True
+    except Exception as e:
+        logging.exception(e, "Error storing measurement [{}]".format(record_id))
+        try:
+            uos.remove(temporary)
+        except OSError as cleanup_error:
+            if not cleanup_error.args or cleanup_error.args[0] != 2:
+                logging.exception(cleanup_error, "Error removing incomplete measurement")
+        return False
 
-    # if number_of_measurements > 10:
-    calculate_MAX_NUMBER_OF_FORCED_MESSAGES()
 
-    if (
-        message_buffer_size
-        and number_of_measurements < message_buffer_size
-        or (force_store and number_of_measurements < MAX_NUMBER_OF_FORCED_MESSAGES)
-    ):
-        data = json.dumps(measurements) + "\n"
+def store_measurement_with_handle(measurements, force_store=False):
+    try:
         with mutex:
-            utils.appendToFlagFile(storage_file_name, data)
-            return True
-    return False
+            files = _recover_temporary_records(_queue_files())
+            count = len(_record_ids(files)) + _legacy_count(storage_file_name) + _legacy_count(storage_file_name + ".up")
+            logging.info("Message #{}".format(count))
+            if not force_store and (not message_buffer_size or count >= message_buffer_size):
+                logging.error("Measurement buffer is full or disabled")
+                return None
+
+            try:
+                uos.mkdir(_queue_path())
+            except OSError as e:
+                if not e.args or e.args[0] != 17:
+                    raise
+
+            ids = [int(name.split(".")[0]) for name in files if name.split(".")[0].isdigit()]
+            record_id = "{:010d}".format(max(ids) + 1 if ids else 0)
+            return record_id if _write_record(record_id, ".msg", measurements) else None
+    except Exception as e:
+        logging.exception(e, "Unable to store measurement")
+        return None
 
 
-def pop_last_stored_measurement():
-    global mutex
+def store_measurement(measurements, force_store=False):
+    return store_measurement_with_handle(measurements, force_store) is not None
+
+
+def update_stored_measurement(record_id, measurements):
+    if record_id is None:
+        return False
     with mutex:
-        lines = utils.readFromFlagFile(storage_file_name)
-        if not lines:
-            return None
-        lines = lines.split("\n")
-        last_lines = lines[-2:-1]
-        lines = lines[:-2]
-        utils.writeToFlagFile(storage_file_name, "\n".join(lines) + "\n")
-        logging.debug("message_buffer: last line: {}".format(last_lines))
-        return last_lines
+        if not utils.existsFile(_queue_path(record_id + ".msg")):
+            logging.error("Measurement [{}] no longer exists".format(record_id))
+            return False
+        return _write_record(record_id, ".updated", measurements)
 
 
-def update_last_stored_measurement(updated_measurement):
-    last_stored_measurement = pop_last_stored_measurement()
+def upload_measurement(network, data):
+    try:
+        update_timestamp_based_on_diff_dt(data, True)
+        if utils.get_var_from_module(network, "is_secondary_transfer_protocol_enabled"):
+            try:
+                message = network.create_secondary_message(cfg.get("device_id"), data)
+                secondary_status = bool(network.send_secondary_message(cfg, message))
+            except Exception as e:
+                logging.exception(e, "Secondary measurement upload failed")
+                secondary_status = False
+            data["secondary_message_send_status"] = {"value": 1 if secondary_status else 0}
 
-    # parse json and get "dt" field
-    if last_stored_measurement is not None:
-        measurement = json.loads(last_stored_measurement[0])
-        if "dt" in measurement:
-            print("updating dt field of last stored measurement")
-            updated_measurement["dt"] = measurement["dt"]
-    store_measurement(updated_measurement, force_store=True)
+        message = network.create_message(cfg.get("device_id"), data)
+        status = network.send_message(cfg, message)
+        if status is not True:
+            logging.error("Measurement upload was not acknowledged")
+            return False
+        return True
+    except Exception as e:
+        logging.exception(e, "Measurement upload failed")
+        return False
+
+
+def _upload_legacy_file(network, name):
+    import device_info
+
+    path = utils.decorateFlagPath(name)
+    if not utils.existsFile(path):
+        return True
+    try:
+        with open(path, "r") as source:
+            for line in source:
+                if not line.strip():
+                    continue
+                device_info.wdt_reset()
+                utime.sleep_ms(50)
+                if not upload_measurement(network, json.loads(line)):
+                    return False
+        if not utils.deleteFile(path):
+            return False
+        return True
+    except Exception as e:
+        logging.exception(e, "Error uploading legacy measurements [{}]".format(name))
+        return False
+
+
+def _upload_record(network, record_id):
+    import device_info
+
+    original = _queue_path(record_id + ".msg")
+    updated = _queue_path(record_id + ".updated")
+    try:
+        with mutex:
+            path = updated if utils.existsFile(updated) else original
+            with open(path, "r") as source:
+                data = json.load(source)
+        device_info.wdt_reset()
+        utime.sleep_ms(50)
+        if not upload_measurement(network, data):
+            return False
+        with mutex:
+            if utils.existsFile(original) and not utils.deleteFile(original):
+                return False
+            if utils.existsFile(updated) and not utils.deleteFile(updated):
+                return False
+        return True
+    except Exception as e:
+        logging.exception(e, "Error uploading measurement [{}]".format(record_id))
+        return False
 
 
 def parse_stored_measurements_and_upload(network):
-    global mutex
-    import device_info
-
-    # load stored measurements
-    failed_messages = []
-    if not utils.existsFlagFile(storage_file_name) and not utils.existsFlagFile(storage_file_name + ".up"):
-        return
-
-    logging.info("stored measurements found, about to upload")
-
     with mutex:
-        interupted_upload_str = utils.readFromFlagFile(storage_file_name + ".up")
-        stored_measurements_str = utils.readFromFlagFile(storage_file_name)
-        utils.copyFlagFile(storage_file_name, storage_file_name + ".up")
-        utils.deleteFlagFile(storage_file_name)
-        stored_measurements_str += "\n" + interupted_upload_str
-
-    uploaded_measurement_count = 0
+        record_ids = _record_ids(_recover_temporary_records(_queue_files()))
 
     completed_without_errors = True
+    for name in (storage_file_name + ".up", storage_file_name):
+        if not _upload_legacy_file(network, name):
+            completed_without_errors = False
 
-    for line in stored_measurements_str.split("\n"):
-        utime.sleep_ms(50)
-        try:
-            device_info.wdt_reset()
-
-            if not line:
-                continue
-
-            data = json.loads(line)
-            update_timestamp_based_on_diff_dt(data, True)
-
-            if utils.get_var_from_module(network, "is_secondary_transfer_protocol_enabled"):
-                message_sec = network.create_secondary_message(cfg.get("device_id"), data)
-                message_sec_send_status = network.send_secondary_message(cfg, message_sec)
-                logging.debug("Secondary message send status: " + str(message_sec_send_status))
-                data["secondary_message_send_status"] = {"value": 1 if message_sec_send_status else 0}
-                # completed_without_errors &= message_sec_send_status
-            else:
-                message_sec_send_status = True
-
-            message = network.create_message(cfg.get("device_id"), data)
-            message_send_status = network.send_message(cfg, message)
-
-            completed_without_errors &= message_send_status or message_sec_send_status
-
-            logging.debug("Message send status: {}, message_sec_send_status: {}".format(message_send_status, message_sec_send_status))
-
-            # this only works for BG600 modem since it supports correct message transmission status
-            if message_send_status is not None and not message_send_status:
-                logging.info("Failed message appended for future upload: " + str(line))
-                failed_messages.append(line + "\n")
-            else:
-                uploaded_measurement_count += 1
-        except Exception as e:
-            logging.exception(e, "error reading line: [{}]".format(line))
-
-    with mutex:
-        utils.deleteFlagFile(storage_file_name + ".up")
-
-        # if failed messages were logged, recreate the file to upload during next connection
-        for failed_message in failed_messages:
-            utils.appendToFlagFile(storage_file_name, failed_message)
+    for record_id in record_ids:
+        if not _upload_record(network, record_id):
+            completed_without_errors = False
 
     return completed_without_errors
