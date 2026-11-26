@@ -200,18 +200,19 @@ except:
 try:
     import apps.demo_console.scenario as scenario
 
-    # import apps.demo_console.scenario_ce as scenario
-
     scenario.execute()
 except Exception as e:
     logging.exception(e, "Error executing scenario")
     # write exception to a file for debugging
     try:
-        with open("/error_log.txt", "a") as f:
+        with open("/error_log.txt") as f:
             f.write(str(e) + "\n")
     except:
         pass
 
-    # TODO: decide whether to factory reset on scenario execution failure
+    import uos
+
+    # Remove package checksum to factory reset
+    uos.remove("/package.md5")
 
     machine.reset()
