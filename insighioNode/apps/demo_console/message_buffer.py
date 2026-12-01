@@ -89,30 +89,22 @@ def store_measurement(measurements, force_store=False):
     return False
 
 
-def pop_last_stored_measurement():
-    global mutex
+def update_last_stored_measurement(updated_measurement):
     with mutex:
         lines = utils.readFromFlagFile(storage_file_name)
         if not lines:
             return None
         lines = lines.split("\n")
-        last_lines = lines[-2:-1]
+        last_stored_measurement = lines[-2:-1]
         lines = lines[:-2]
-        utils.writeToFlagFile(storage_file_name, "\n".join(lines) + "\n")
-        logging.debug("message_buffer: last line: {}".format(last_lines))
-        return last_lines
 
-
-def update_last_stored_measurement(updated_measurement):
-    last_stored_measurement = pop_last_stored_measurement()
-
-    # parse json and get "dt" field
-    if last_stored_measurement is not None:
         measurement = json.loads(last_stored_measurement[0])
         if "dt" in measurement:
             print("updating dt field of last stored measurement")
             updated_measurement["dt"] = measurement["dt"]
-    store_measurement(updated_measurement, force_store=True)
+
+        lines.append(json.dumps(updated_measurement))
+        utils.writeToFlagFile(storage_file_name, "\n".join(lines) + "\n")
 
 
 def parse_stored_measurements_and_upload(network):
