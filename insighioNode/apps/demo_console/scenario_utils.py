@@ -121,49 +121,67 @@ def resume_background_measurements(execution_period_ms=None):
 
 
 # functions
-def get_measurements(cfg_dummy=None):
+def get_measurements():
     measurements = {}
 
     try:
-        if cfg.get("_MEAS_BOARD_STAT_ENABLE"):
-            # mem_alloc, mem_free = device_info.get_heap_memory()
-            # set_value(measurements, "mem_alloc", mem_alloc, SenmlUnits.SENML_UNIT_BYTE)
-            # set_value(measurements, "mem_free", mem_free, SenmlUnits.SENML_UNIT_BYTE)
 
+        if cfg.get("_MEAS_BOARD_STAT_ENABLE"):
             if device_info.get_main_version() == device_info._MAIN_VERSION_V2:
+                from . import running_stats
+
+                ibus = running_stats.RunningStats()
+                vbus = running_stats.RunningStats()
+                ibat = running_stats.RunningStats()
+                vsys = running_stats.RunningStats()
+
+                cnt = 0
+
+                while cnt < 10:
+                    ibus.push(device_info.bq_charger_exec(device_info.bq_charger_get_ibus_adc))
+                    vbus.push(device_info.bq_charger_exec(device_info.bq_charger_get_vbus_adc))
+                    ibat.push(device_info.bq_charger_exec(device_info.bq_charger_get_ibat_adc))
+                    vsys.push(device_info.bq_charger_exec(device_info.bq_charger_get_vsys_adc))
+                    cnt += 1
+                    sleep_ms(50)
+
                 set_value_int(
                     measurements,
                     "ibus",
-                    device_info.bq_charger_exec(device_info.bq_charger_get_ibus_adc),
+                    ibus.mean(),
                     SenmlSecondaryUnits.SENML_SEC_UNIT_MILLIAMPERE,
                 )
+
                 set_value_int(
                     measurements,
                     "ibat",
-                    device_info.bq_charger_exec(device_info.bq_charger_get_ibat_adc),
+                    ibat.mean(),
                     SenmlSecondaryUnits.SENML_SEC_UNIT_MILLIAMPERE,
                 )
                 set_value_int(
                     measurements,
                     "vbus",
-                    device_info.bq_charger_exec(device_info.bq_charger_get_vbus_adc),
+                    vbus.mean(),
                     SenmlSecondaryUnits.SENML_SEC_UNIT_MILLIVOLT,
                 )
                 set_value_int(
                     measurements,
                     "vsys",
-                    device_info.bq_charger_exec(device_info.bq_charger_get_vsys_adc),
+                    vsys.mean(),
                     SenmlSecondaryUnits.SENML_SEC_UNIT_MILLIVOLT,
                 )
 
                 set_value_int(measurements, "chg_stat", device_info.bq_charger_exec(device_info.bq_charger_get_charging_state))
+
             try:
                 from machine import SoftI2C, Pin
 
                 # initialization & measurement
                 i2c = SoftI2C(sda=Pin(cfg.get("_UC_IO_I2C_SDA")), scl=Pin(cfg.get("_UC_IO_I2C_SCL")))
+
                 # get list of i2c devices returned from scan
                 i2c_devices = i2c.scan()
+
                 set_value(measurements, "i2c_devices", str(i2c_devices))
             except Exception as e:
                 logging.exception(e, "Error getting i2c_devices.")
@@ -172,7 +190,9 @@ def get_measurements(cfg_dummy=None):
 
             if device_info.get_main_version() == device_info._MAIN_VERSION_V2:
                 set_value(
-                    measurements, "chr_status_reg", "{}".format(device_info.bq_charger_exec(device_info.bq_charger_get_status_registers))
+                    measurements,
+                    "chr_status_reg",
+                    "{}".format(device_info.bq_charger_exec(device_info.bq_charger_get_status_registers)),
                 )
 
         if cfg.get("_MEAS_BATTERY_STAT_ENABLE"):

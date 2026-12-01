@@ -147,7 +147,7 @@ def executeMeasureAndUploadLoop():
 
         # get measurements
         logging.debug("Starting getting measurements...")
-        measurements = scenario_utils.get_measurements(cfg)
+        measurements = scenario_utils.get_measurements()
         measurements.update(timestamp_obj)
 
         if is_first_run:
