@@ -18,7 +18,8 @@ import gpio_handler
 
 ##################################################################
 # Device Setup
-gpio_handler.set_pin_value(12, 1)  # Enable external sensors power
+if device_info.get_main_version() == device_info._MAIN_VERSION_V1:
+    gpio_handler.set_pin_value(12, 1)  # Enable external sensors
 
 device_info.initialize_led()
 device_info.blink_led(0x252525)
