@@ -505,6 +505,8 @@ def notifyDisconnected(network):
 def executeDeviceDeinitialization():
     scenario_utils.device_deinit()
 
+    device_info.bq_charger_exec(device_info.bq_charger_disable_adc_averaging)
+
 
 def get_sleep_duration_ms_remaining(sleep_period_s, subtract_measurement_duration=True):
     uptime = getUptime()

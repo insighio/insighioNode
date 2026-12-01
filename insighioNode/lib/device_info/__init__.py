@@ -437,6 +437,20 @@ def bq_charger_enable_adc_averaging(i2c, bq_addr):
         _bq_write_u8(i2c, bq_addr, REG0x26_ADC_Control, expected_val)
 
 
+def bq_charger_disable_adc_averaging(i2c, bq_addr):
+
+    if _bq_get_version(i2c, bq_addr) != _CHARGER_VERSION_2:
+        return
+
+    # the chip's ADC_AVG is just a short-window smoothing filter (confirmed empirically), not a duty-cycle
+    # energy accumulator, so it is always kept on and never needs a per-cycle reset.
+    REG0x26_ADC_Control = 0x26
+    reg26_val = _bq_read_u8(i2c, bq_addr, REG0x26_ADC_Control)
+    expected_val = 0x0  # ADC_EN=1, ADC_SAMPLE=12-bit, ADC_AVG=1
+    if reg26_val != expected_val:
+        _bq_write_u8(i2c, bq_addr, REG0x26_ADC_Control, expected_val)
+
+
 # def bq_charger_set_max_charge_3950_mv(i2c, bq_addr):
 #     logging.debug("Battery: max charge 3952mV")
 #     _bq_set_vbat_mv(i2c, bq_addr, 3952)
