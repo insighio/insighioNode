@@ -84,6 +84,7 @@ configDict = {
     "_MEAS_BOARD_SENSE_ENABLE": "meas_board_sense",
     "_MEAS_BOARD_STAT_ENABLE": "meas_board_stat",
     "_MEAS_GPS_ENABLE": "meas_gps_enabled",
+    "_MEAS_GPS_XTRA_ENABLE": "meas_gps_xtra_enable",
     "_MEAS_GPS_SATELLITE_FIX_NUM": "meas_gps_sat_num",
     "_MEAS_GPS_TIMEOUT": "meas_gps_timeout",
     "_MEAS_I2C_1": "meas_i2c_1",

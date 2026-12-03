@@ -38,6 +38,7 @@ class ModemBG600(modem_base.Modem):
 
     def init(self, ip_version, apn, technology, mcc_mnc=None):
         status = super().init(ip_version, apn, technology, mcc_mnc)
+        self._last_prioritization_is_gnss = None
 
         self.send_at_cmd('AT+QSSLCFG="session",1,1')
         return status
@@ -137,16 +138,142 @@ class ModemBG600(modem_base.Modem):
     def prioritizeWWAN(self):
         if self._last_prioritization_is_gnss is None or self._last_prioritization_is_gnss == True:
             self.reset_uart()
-            self.send_at_cmd('AT+QGPSCFG="priority",1,0')
+            status, _ = self.send_at_cmd('AT+QGPSCFG="priority",1,0')
+            if not status:
+                logging.error("Unable to select WWAN priority")
+                return False
             self._last_prioritization_is_gnss = False
-            sleep_ms(100)
+            sleep_ms(500)
+        return True
 
     def prioritizeGNSS(self):
         if self._last_prioritization_is_gnss is None or self._last_prioritization_is_gnss == False:
             self.reset_uart()
-            self.send_at_cmd('AT+QGPSCFG="priority",0,0')
+            status, _ = self.send_at_cmd('AT+QGPSCFG="priority",0,0')
+            if not status:
+                logging.error("Unable to select GNSS priority")
+                return False
             self._last_prioritization_is_gnss = True
             sleep_ms(100)
+        return True
+
+    def configure_gps_xtra(self):
+        settings = (
+            ("AT+QGPSXTRA?", r"\+QGPSXTRA:\s*(\d+)", "AT+QGPSXTRA=", "1"),
+            ('AT+QGPSCFG="xtrafilesize"', r'\+QGPSCFG:\s*"xtrafilesize",\s*(\d+)', 'AT+QGPSCFG="xtrafilesize",', "3"),
+            ('AT+QGPSCFG="xtra_autodownload"', r'\+QGPSCFG:\s*"xtra_autodownload",\s*(\d+)', 'AT+QGPSCFG="xtra_autodownload",', "0"),
+            ('AT+QGPSCFG="xtra_ntp"', r'\+QGPSCFG:\s*"xtra_ntp",\s*(\d+)', 'AT+QGPSCFG="xtra_ntp",', "1"),
+        )
+        changes = []
+        for query, regex, command, expected in settings:
+            status, lines = self.send_at_cmd(query, 3000)
+            match = self._match_regex(regex, lines)
+            if not status or match is None:
+                logging.error("Unable to read XTRA setting: {}".format(query))
+                return False
+            if match.group(1) != expected:
+                changes.append(command + expected)
+
+        changed = False
+        for command in changes:
+            status, _ = self.send_at_cmd(command, 3000)
+            if not status:
+                logging.error("Unable to configure XTRA: {}".format(command))
+                if not changed:
+                    return False
+                break
+            changed = True
+
+        if changed:
+            logging.info("Restarting modem to apply XTRA settings")
+            self._last_prioritization_is_gnss = None
+            self._ssl_context_configured = False
+            status, _ = self.send_at_cmd("AT+CFUN=1,1", 15000, "APP RDY")
+            if not status:
+                logging.error("Modem did not restart after XTRA configuration")
+                return False
+            status, _ = self.send_at_cmd("ATE0", 3000)
+            if not status:
+                logging.error("Modem not responding after XTRA configuration")
+                return False
+            for query, regex, _, expected in settings:
+                status, lines = self.send_at_cmd(query, 3000)
+                match = self._match_regex(regex, lines)
+                if not status or match is None or match.group(1) != expected:
+                    logging.error("XTRA setting not applied: {}".format(query))
+                    return False
+        return True
+
+    def get_gps_xtra_validity(self):
+        status, lines = self.send_at_cmd('AT+QGPSCFG="xtra_info"', 3000)
+        match = self._match_regex(r'\+QGPSCFG:\s*"xtra_info",\s*(\d+),', lines)
+        if not status or match is None:
+            logging.error("Unable to read XTRA validity")
+            return None
+        hours = int(match.group(1))
+        if hours > 168:
+            logging.error("Invalid XTRA validity: {}".format(hours))
+            return None
+        return hours
+
+    def _gps_xtra_has_time(self):
+        status, lines = self.send_at_cmd("AT+QGPSXTRATIME?", 3000)
+        match = self._match_regex(r'\+QGPSXTRATIME:\s*"(\d\d\d\d/\d\d/\d\d,\d\d:\d\d:\d\d)"', lines)
+        if not status:
+            logging.error("Unable to read XTRA time")
+        return status and match is not None
+
+    def prepare_gps_xtra(self, apn, ip_version):
+        if ip_version not in ("IP", "IPV6"):
+            logging.error("XTRA requires IP or IPV6, got: {}".format(ip_version))
+            return False
+        ip_type = 0 if ip_version == "IP" else 1
+        status, lines = self.send_at_cmd('AT+QGPSCFG="xtra_apn"', 3000)
+        match = self._match_regex(r'\+QGPSCFG:\s*"xtra_apn",\s*(\d),\s*"([^"]*)"', lines)
+        if not status or match is None:
+            logging.error("Unable to read XTRA APN")
+            return False
+        if int(match.group(1)) != ip_type or match.group(2) != apn:
+            status, _ = self.send_at_cmd('AT+QGPSCFG="xtra_apn",{},"{}"'.format(ip_type, apn), 3000)
+            if not status:
+                logging.error("Unable to configure XTRA APN")
+                return False
+
+        hours = self.get_gps_xtra_validity()
+        # if hours is None:
+        #     return False
+        if hours is not None and hours > 0 and self._gps_xtra_has_time():
+            logging.info("Using cached XTRA assistance ({} hours remaining)".format(hours))
+            return True
+
+        # Keep the UART intact until the completion URC; OK only acknowledges the request.
+        completion = r'\+QGPSURC:\s*"XTRA_DL",\s*(-?\d+)'
+        if hours is None or hours == 0:
+            status, lines = self.send_at_cmd('AT+QGPSCFG="xtra_download",1', 80000, completion)
+            match = self._match_regex(completion, lines)
+            if not status or match is None or match.group(1) != "0":
+                logging.error("XTRA download failed or timed out")
+                return False
+        else:
+            # A valid cached file produces no download URC. Allow NITZ/GPS/NTP time acquisition.
+            status, _ = self.send_at_cmd('AT+QGPSCFG="xtra_download",1', 3000)
+            if not status:
+                logging.error("Unable to prepare cached XTRA assistance")
+                return False
+            deadline = ticks_add(ticks_ms(), 40000)
+            while not self._gps_xtra_has_time():
+                if ticks_diff(ticks_ms(), deadline) >= 0:
+                    logging.error("XTRA time acquisition timed out")
+                    return False
+                wdt_reset()
+                sleep_ms(500)
+
+        hours = self.get_gps_xtra_validity()
+        if hours is None or hours <= 0 or not self._gps_xtra_has_time():
+            logging.error("XTRA assistance or UTC time unavailable after preparation")
+            return False
+        logging.info("XTRA assistance ready ({} hours remaining)".format(hours))
+        return True
 
     def connect(self, timeoutms=30000):
         for i in range(0, 5):
