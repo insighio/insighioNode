@@ -90,6 +90,7 @@ def store_measurement(measurements, force_store=False):
 
 
 def update_last_stored_measurement(updated_measurement):
+    global mutex
     with mutex:
         lines = utils.readFromFlagFile(storage_file_name)
         if not lines:
@@ -108,67 +109,90 @@ def update_last_stored_measurement(updated_measurement):
 
 
 def parse_stored_measurements_and_upload(network):
+    """Stream upload snapshots, retaining unprocessed records after an interruption."""
     global mutex
     import device_info
 
-    # load stored measurements
-    failed_messages = []
-    if not utils.existsFlagFile(storage_file_name) and not utils.existsFlagFile(storage_file_name + ".up"):
-        return
-
-    logging.info("stored measurements found, about to upload")
-
+    error_file = storage_file_name + ".err"
+    upload_file_name = storage_file_name + ".up"
     with mutex:
-        interrupted_upload_str = utils.readFromFlagFile(storage_file_name + ".up")
-        stored_measurements_str = utils.readFromFlagFile(storage_file_name)
-        utils.renameFlagFile(storage_file_name, storage_file_name + ".up")
-        stored_measurements_str += "\n" + interrupted_upload_str
+        # Never overwrite a snapshot left behind by an interrupted upload.
+        if not utils.existsFlagFile(upload_file_name) and utils.existsFlagFile(storage_file_name):
+            if not utils.renameFlagFile(storage_file_name, upload_file_name):
+                return False
+        elif utils.existsFlagFile(upload_file_name) and utils.existsFlagFile(storage_file_name):
+            logging.info("Resuming interrupted upload; active measurements kept for the next upload")
 
-    uploaded_measurement_count = 0
+    if not utils.existsFlagFile(upload_file_name) and not utils.existsFlagFile(storage_file_name + ".up"):
+        return
 
     completed_without_errors = True
 
-    for line in stored_measurements_str.split("\n"):
-        utime.sleep_ms(50)
+    for source in (upload_file_name, storage_file_name):
+        if not utils.existsFlagFile(source):
+            continue
+
+        logging.info("stored measurements found, about to upload: " + source)
         try:
-            device_info.wdt_reset()
+            with open(utils.decorateFlagPath(source), "r") as stored_measurements:
+                for line in stored_measurements:
+                    utime.sleep_ms(50)
+                    device_info.wdt_reset()
+                    line = line.rstrip("\r\n")
+                    if not line:
+                        continue
 
-            if not line:
-                continue
+                    keep_message = False
+                    try:
+                        data = json.loads(line)
+                        update_timestamp_based_on_diff_dt(data, True)
 
-            data = json.loads(line)
-            update_timestamp_based_on_diff_dt(data, True)
+                        if utils.get_var_from_module(network, "is_secondary_transfer_protocol_enabled"):
+                            message_sec = network.create_secondary_message(cfg.get("device_id"), data)
+                            message_sec_send_status = network.send_secondary_message(cfg, message_sec)
+                            logging.debug("Secondary message send status: " + str(message_sec_send_status))
+                            data["secondary_message_send_status"] = {"value": 1 if message_sec_send_status else 0}
+                        else:
+                            message_sec_send_status = True
 
-            if utils.get_var_from_module(network, "is_secondary_transfer_protocol_enabled"):
-                message_sec = network.create_secondary_message(cfg.get("device_id"), data)
-                message_sec_send_status = network.send_secondary_message(cfg, message_sec)
-                logging.debug("Secondary message send status: " + str(message_sec_send_status))
-                data["secondary_message_send_status"] = {"value": 1 if message_sec_send_status else 0}
-                # completed_without_errors &= message_sec_send_status
-            else:
-                message_sec_send_status = True
+                        message = network.create_message(cfg.get("device_id"), data)
+                        message_send_status = network.send_message(cfg, message)
 
-            message = network.create_message(cfg.get("device_id"), data)
-            message_send_status = network.send_message(cfg, message)
+                        completed_without_errors &= message_send_status or message_sec_send_status
 
-            completed_without_errors &= message_send_status or message_sec_send_status
+                        logging.debug(
+                            "Message send status: {}, message_sec_send_status: {}".format(message_send_status, message_sec_send_status)
+                        )
 
-            logging.debug("Message send status: {}, message_sec_send_status: {}".format(message_send_status, message_sec_send_status))
+                        # Preserve the existing handling of unconfirmed modem transmissions.
+                        keep_message = completed_without_errors is not None and not completed_without_errors
+                    except Exception as e:
+                        logging.exception(e, "error reading line: [{}]".format(line))
+                        completed_without_errors = False
+                        keep_message = True
 
-            # this only works for BG600 modem since it supports correct message transmission status
-            if message_send_status is not None and not message_send_status:
-                logging.info("Failed message appended for future upload: " + str(line))
-                failed_messages.append(line + "\n")
-            else:
-                uploaded_measurement_count += 1
+                    if keep_message:
+                        logging.info("Failed message appended for future upload: " + line)
+                        with mutex:
+                            if not utils.appendToFlagFile(error_file, line + "\n"):
+                                raise OSError("Unable to retain failed measurement")
+
+            with mutex:
+                if not utils.deleteFlagFile(source):
+                    return False
         except Exception as e:
-            logging.exception(e, "error reading line: [{}]".format(line))
+            logging.exception(e, "error processing stored measurements: [{}]".format(source))
+            return False
 
-    with mutex:
-        utils.deleteFlagFile(storage_file_name + ".up")
-
-        # if failed messages were logged, recreate the file to upload during next connection
-        for failed_message in failed_messages:
-            utils.appendToFlagFile(storage_file_name, failed_message)
+    # Attempt to delete the error file if all messages were successfully processed.
+    if completed_without_errors:
+        with mutex:
+            if utils.existsFlagFile(error_file):
+                utils.deleteFlagFile(error_file)
+    else:
+        with mutex:
+            if utils.existsFlagFile(error_file):
+                utils.renameFlagFile(error_file, storage_file_name)
+                logging.info("Retaining measurement file.")
 
     return completed_without_errors

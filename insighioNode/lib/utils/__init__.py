@@ -166,7 +166,7 @@ def copyFlagFile(source, destination):
 def renameFlagFile(source, destination):
     source = decorateFlagPath(source)
     destination = decorateFlagPath(destination)
-    return copyFile(source, destination)
+    return renameFile(source, destination)
 
 
 def readFromFlagFile(source):
