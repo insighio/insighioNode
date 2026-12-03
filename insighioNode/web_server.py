@@ -27,14 +27,14 @@ def populateAvailableNets():
         wlan.active(True)
         nets = wlan.scan()
         wlan.active(False)
-        nets = nets[: min(10, len(nets))]
+        # nets = nets[: min(10, len(nets))]
     except Exception as e:
         logging.exception(e, "WiFi scan failed. Will provide empty SSID list")
         nets = []
 
     for net in nets:
         tmpObj = {}
-        tmpObj["ssid"] = net[0].decode("UTF-8")
+        tmpObj["ssid"] = net[0].decode("utf-8")
         tmpObj["rssi"] = net[3]
         available_nets.append(tmpObj)
     return available_nets
