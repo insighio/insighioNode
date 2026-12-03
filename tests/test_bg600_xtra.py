@@ -6,7 +6,6 @@ import types
 import unittest
 from unittest.mock import Mock, patch
 
-
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -210,9 +209,7 @@ class TestBG600Xtra(unittest.TestCase):
         self.assertIsNone(self.modem.get_gps_xtra_validity())
 
     def test_ipv6_apn_is_written_only_when_different(self):
-        self.modem.send_at_cmd = Mock(
-            side_effect=[(True, ['+QGPSCFG: "xtra_apn",0,"old"']), (True, ["OK"])]
-        )
+        self.modem.send_at_cmd = Mock(side_effect=[(True, ['+QGPSCFG: "xtra_apn",0,"old"']), (True, ["OK"])])
         self.modem.get_gps_xtra_validity = Mock(return_value=72)
         self.modem._gps_xtra_has_time = Mock(return_value=True)
         self.assertTrue(self.modem.prepare_gps_xtra("internet", "IPV6"))

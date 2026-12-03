@@ -247,6 +247,8 @@ def get_gps_position(cfg, measurements, keep_open=False):
     if modem_instance is None:
         return False
 
+    start_time = ticks_ms()
+
     status = False
     xtra_enabled = cfg.get("_MEAS_GPS_XTRA_ENABLE") and cfg.get("network") == "cellular"
 
@@ -271,8 +273,6 @@ def get_gps_position(cfg, measurements, keep_open=False):
             sleep_ms(500)
 
     if modem_instance.is_gps_on():
-        start_time = ticks_ms()
-
         timeout_ms = 120000
         min_satellite_fix_num = 4
         if cfg.has("_MEAS_GPS_TIMEOUT"):
@@ -293,8 +293,7 @@ def get_gps_position(cfg, measurements, keep_open=False):
             status = True
     if not keep_open:
         modem_instance.set_gps_state(False)
-    if xtra_enabled:
-        set_value(measurements, "gps_total_dur", ticks_diff(ticks_ms(), total_start_time), SenmlSecondaryUnits.SENML_SEC_UNIT_MILLISECOND)
+
     return status
 
 

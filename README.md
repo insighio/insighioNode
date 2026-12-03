@@ -111,8 +111,7 @@ positioning; transfer sessions are established afterward in WWAN priority.
 
 For comparison, inspect `gps_xtra_ready` (preparation succeeded, not proof the
 receiver used assistance), `gps_xtra_dur` (network/assistance preparation in ms),
-`gps_dur` (existing position polling time), and `gps_total_dur` (the complete GPS
-call including preparation/start/stop). Compare cold starts, cached starts, no
+`gps_dur` (existing position polling time). Compare cold starts, cached starts, no
 network, and assistance-server/NTP failures under similar sky conditions. Verify
 cache/time retention across the actual modem power-off cycle and server access
 through your SIM/APN. A successful download does not guarantee a faster fix.
