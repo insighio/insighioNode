@@ -85,6 +85,43 @@ The configuration of the device operation, security keys, network connection etc
 
 After following the [Getting Started](https://docs.insigh.io/gettingstarted/) steps, the device will be ready to measure and upload!
 
+## BG600L assisted GPS (XTRA)
+
+For testing on a cellular BG600L device, enable GPS and add
+`_MEAS_GPS_XTRA_ENABLE = True` to the device's `apps/demo_console/demo_config.py`.
+The equivalent configuration-update key is `meas-gps-xtra-enable`.
+This is opt-in; missing/false leaves the existing GPS-first flow unchanged.
+
+Before starting GNSS, the application registers and attaches to cellular service
+without opening MQTT/CoAP. It enables XTRA with three-day prediction files,
+explicit downloads and XTRA NTP synchronization. Persistent settings are queried
+before writing; if changed, the modem is rebooted once and the settings verified.
+The configured cellular APN and IP family (`IP` or `IPV6`) are used for XTRA.
+Existing transfer sessions are closed before preparation and reconnected by the
+normal upload path.
+
+Valid cached assistance with XTRA UTC time is reused. Otherwise the modem manages
+time acquisition, download and injection without storing a file on the MCU.
+Downloads wait up to 80 seconds for the completion URC, covering the documented
+35-second time-acquisition and download stages; restoring time for a valid cached
+file waits up to 40 seconds without requiring a download URC. These limits exclude
+normal cellular registration/attachment time. Errors are
+logged and GPS acquisition is still attempted. GNSS priority is restored before
+positioning; transfer sessions are established afterward in WWAN priority.
+
+For comparison, inspect `gps_xtra_ready` (preparation succeeded, not proof the
+receiver used assistance), `gps_xtra_dur` (network/assistance preparation in ms),
+`gps_dur` (existing position polling time), and `gps_total_dur` (the complete GPS
+call including preparation/start/stop). Compare cold starts, cached starts, no
+network, and assistance-server/NTP failures under similar sky conditions. Verify
+cache/time retention across the actual modem power-off cycle and server access
+through your SIM/APN. A successful download does not guarantee a faster fix.
+
+Setting the flag false disables application-side preparation, but does not erase
+cached assistance or undo the modem's persistent XTRA setting. For a strictly
+unassisted comparison, disable XTRA with `AT+QGPSXTRA=0` and reboot the modem.
+Do not routinely erase assistance with `AT+QGPSDEL`.
+
 # Future Work
 
 - Security enhancements (TLS)

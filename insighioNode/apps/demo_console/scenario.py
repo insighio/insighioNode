@@ -140,7 +140,7 @@ def executeMeasureAndUploadLoop():
 
         # None: connection not executed
         # False: connection failed
-        # True: connection succeded
+        # True: connection succeeded
         connectAndUploadCompletedWithoutErrors = None
         logging.info("Light sleep activated: " + str(light_sleep_on))
         device_info.wdt_reset()

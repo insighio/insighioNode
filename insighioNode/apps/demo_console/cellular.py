@@ -216,14 +216,54 @@ def coord_to_double(part1, part2, part3):
         return None
 
 
+def prepare_gps_assistance(cfg, modem_instance):
+    try:
+        if not modem_instance.prioritizeWWAN():
+            return False
+        disconnect()
+        if not modem_instance.configure_gps_xtra():
+            return False
+        if not modem_instance.prioritizeWWAN():
+            return False
+
+        status, _, _, _, _ = cellular.connect(cfg.get_cfg_module())
+        if status != cellular.MODEM_CONNECTED:
+            logging.error("Cellular registration/attachment failed for XTRA")
+            return False
+        if not modem_instance.prioritizeWWAN():
+            return False
+        # The modem-managed XTRA downloader uses its own APN, not the MQTT/CoAP context.
+        return modem_instance.prepare_gps_xtra(cfg.get("_APN"), cfg.get("_IP_VERSION"))
+    except (OSError, ValueError) as e:
+        logging.exception(e, "GPS assistance preparation failed")
+        return False
+    finally:
+        modem_instance.prioritizeGNSS()
+
+
 def get_gps_position(cfg, measurements, keep_open=False):
+    total_start_time = ticks_ms()
     modem_instance = cellular.get_modem_instance()
     if modem_instance is None:
         return False
 
     status = False
+    xtra_enabled = cfg.get("_MEAS_GPS_XTRA_ENABLE") and cfg.get("network") == "cellular"
 
     if not modem_instance.is_gps_on():
+        if xtra_enabled:
+            assistance_start = ticks_ms()
+            if hasattr(modem_instance, "configure_gps_xtra"):
+                assistance_ready = prepare_gps_assistance(cfg, modem_instance)
+            else:
+                logging.error("GPS XTRA is not supported by this modem")
+                assistance_ready = False
+            set_value(measurements, "gps_xtra_ready", assistance_ready)
+            set_value(
+                measurements, "gps_xtra_dur", ticks_diff(ticks_ms(), assistance_start), SenmlSecondaryUnits.SENML_SEC_UNIT_MILLISECOND
+            )
+            if not assistance_ready:
+                logging.warning("XTRA unavailable; continuing with ordinary GNSS")
         for i in range(0, 10):
             if modem_instance.set_gps_state(True):
                 break
@@ -253,6 +293,8 @@ def get_gps_position(cfg, measurements, keep_open=False):
             status = True
     if not keep_open:
         modem_instance.set_gps_state(False)
+    if xtra_enabled:
+        set_value(measurements, "gps_total_dur", ticks_diff(ticks_ms(), total_start_time), SenmlSecondaryUnits.SENML_SEC_UNIT_MILLISECOND)
     return status
 
 
