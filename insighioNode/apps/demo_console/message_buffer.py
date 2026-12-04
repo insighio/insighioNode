@@ -89,26 +89,26 @@ def store_measurement(measurements, force_store=False):
     return False
 
 
-def update_last_stored_measurement(updated_measurement):
-    global mutex
-    with mutex:
-        lines = utils.readFromFlagFile(storage_file_name)
-        if not lines:
-            return None
-        lines = lines.split("\n")
-        last_stored_measurement = lines[-2:-1]
-        lines = lines[:-2]
+# def update_last_stored_measurement(updated_measurement):
+#     global mutex
+#     with mutex:
+#         lines = utils.readFromFlagFile(storage_file_name)
+#         if not lines:
+#             return None
+#         lines = lines.split("\n")
+#         last_stored_measurement = lines[-2:-1]
+#         lines = lines[:-2]
 
-        measurement = json.loads(last_stored_measurement[0])
-        if "dt" in measurement:
-            print("updating dt field of last stored measurement")
-            updated_measurement["dt"] = measurement["dt"]
+#         measurement = json.loads(last_stored_measurement[0])
+#         if "dt" in measurement:
+#             print("updating dt field of last stored measurement")
+#             updated_measurement["dt"] = measurement["dt"]
 
-        lines.append(json.dumps(updated_measurement))
-        utils.writeToFlagFile(storage_file_name, "\n".join(lines) + "\n")
+#         lines.append(json.dumps(updated_measurement))
+#         utils.writeToFlagFile(storage_file_name, "\n".join(lines) + "\n")
 
 
-def parse_stored_measurements_and_upload(network):
+def parse_stored_measurements_and_upload(network, current_measurement):
     """Stream upload snapshots, retaining unprocessed records after an interruption."""
     global mutex
     import device_info
@@ -145,6 +145,13 @@ def parse_stored_measurements_and_upload(network):
                     keep_message = False
                     try:
                         data = json.loads(line)
+                        # if "dt" in data and data["dt"]["value"] == current_measurement["dt"]["value"]:
+                        #     data = current_measurement.copy()
+                        # data holds the measurement to be uploaded. if current_measurement is a superset of it, use current_measurement instead
+                        if all(k in current_measurement and current_measurement[k] == v for k, v in data.items()):
+                            data = current_measurement.copy()
+                            logging.debug("Using current measurement as it is a superset of stored data")
+
                         update_timestamp_based_on_diff_dt(data, True)
 
                         if utils.get_var_from_module(network, "is_secondary_transfer_protocol_enabled"):

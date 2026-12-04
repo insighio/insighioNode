@@ -369,7 +369,7 @@ def executeConnectAndUpload(cfg, measurements, is_first_run, light_sleep_on):
         SenmlSecondaryUnits.SENML_SEC_UNIT_MILLISECOND,
     )
 
-    message_buffer.update_last_stored_measurement(measurements)
+    # message_buffer.update_last_stored_measurement(measurements)
 
     try:
         if is_first_run:
@@ -378,7 +378,7 @@ def executeConnectAndUpload(cfg, measurements, is_first_run, light_sleep_on):
         if is_connected:
             device_info.set_led_color("green")
 
-            message_sent = message_buffer.parse_stored_measurements_and_upload(network)
+            message_sent = message_buffer.parse_stored_measurements_and_upload(network, measurements)
 
             if cfg.get("_CHECK_FOR_OTA"):  # and (not light_sleep_on or (light_sleep_on and is_first_run)):
                 network.check_and_apply_ota(cfg)
