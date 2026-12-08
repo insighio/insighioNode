@@ -57,45 +57,47 @@ if not utils.existsFile("/perfOk") and "esp32s3" in uos.uname().machine.lower().
 else:
     print("[boot]: performance ok")
 
-import sys
-
-sys.path.clear()
-sys.path.append("/lib")
-sys.path.append(".frozen")
-sys.path.append("")
-
-import logging
-
-logging.setLevel(logging.DEBUG)
+from utime import sleep_ms
 
 ##################################################################
-# setup data paritition
+# setup data partition
 from esp32 import Partition
 
 p = Partition.find(Partition.TYPE_DATA, label="data")
 if len(p) > 0:
     p = p[0]
 
-try:
-    if p:
-        uos.mount(p, "/data")
-        print("[boot] Mounted /data")
+if p:
+    for i in range(3):
+        try:
+            uos.mount(p, "/data")
+            print("[boot] Mounted /data")
+            break
+        except Exception as e:
+            print("[boot] Failed mounting /data")
+            print(e)
 
-        utils.update_USE_DATA_DIR()
-    else:
-        print("[boot] Data partition not found")
-except OSError:
-    try:
-        uos.VfsLfs2.mkfs(p)
-        vfs = uos.VfsLfs2(p)
-        uos.mount(vfs, "/data")
-        print("[boot] Created + Mounted /data")
-        utils.update_USE_DATA_DIR()
-    except OSError:
-        print("[boot] Failed mounting /data")
+        try:
+            uos.VfsLfs2.mkfs(p)
+            vfs = uos.VfsLfs2(p)
+            print("[boot] Created /data")
+        except Exception as e:
+            print("[boot] Failed mounting /data")
+            print(e)
 
+        print("[boot] Failed mounting /data, about to retry")
+        sleep_ms(1000)
+
+utils.update_USE_DATA_DIR()
 ##################################################################
 # check voltage
+
+import sys
+
+sys.path.clear()
+sys.path.append("/lib")
+sys.path.append(".frozen")
+sys.path.append("")
 
 print("[boot] Checking Voltage")
 
@@ -129,7 +131,6 @@ if _check_charging_state:
 if not _is_charging:
     if hw_version == _MAIN_VERSION_V1:
         from gpio_handler import set_pin_value, get_input_voltage
-    from utime import sleep_ms
 
     ##################################################################
     # if not charging, check battery voltage

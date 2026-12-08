@@ -1,11 +1,12 @@
-import sys
+# import sys
 
-sys.path.clear()
-sys.path.append("/lib")
-sys.path.append(".frozen")
-sys.path.append("")
+# sys.path.clear()
+# sys.path.append("/lib")
+# sys.path.append(".frozen")
+# sys.path.append("")
 
 from utime import ticks_ms
+
 import logging
 
 # logging.setLevel(logging.ERROR)
@@ -18,8 +19,7 @@ import gpio_handler
 
 ##################################################################
 # Device Setup
-if device_info.get_main_version() == device_info._MAIN_VERSION_V1:
-    gpio_handler.set_pin_value(12, 1)  # Enable external sensors
+gpio_handler.set_pin_value(12, 1)  # Enable external sensors power
 
 device_info.initialize_led()
 device_info.blink_led(0x252525)
@@ -201,19 +201,18 @@ except:
 try:
     import apps.demo_console.scenario as scenario
 
+    # import apps.demo_console.scenario_ce as scenario
+
     scenario.execute()
 except Exception as e:
     logging.exception(e, "Error executing scenario")
     # write exception to a file for debugging
     try:
-        with open("/error_log.txt", "w") as f:
+        with open("/error_log.txt", "a") as f:
             f.write(str(e) + "\n")
     except:
         pass
 
-    import uos
-
-    # Remove package checksum to factory reset
-    uos.remove("/package.md5")
+    # TODO: decide whether to factory reset on scenario execution failure
 
     machine.reset()
