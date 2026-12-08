@@ -1,6 +1,7 @@
 import logging
 from . import cfg
-import re
+
+from utils import locked_measurements
 
 _name_mapping = cfg.get("_MEAS_NAME_EXT_MAPPING")
 
@@ -54,19 +55,40 @@ def add_locked_measurements(measurements):
         return
 
     if not cfg.get("_MEAS_LOCKED"):
+        locked_measurements.delete_content()
         return
 
-    from utils import locked_measurements
-
+    locked = None
     try:
         locked = locked_measurements.load()
     except (OSError, ValueError) as e:
         logging.error("Unable to load locked measurements: {}".format(e))
         return
 
+    if locked is None:
+        _update_locked_measurements(measurements)
+        return
+
     for name, unit in locked.items():
         if get_meas_name(name) not in measurements:
             set_value(measurements, name, "err", unit or None)
+
+
+def _update_locked_measurements(measurements):
+    logging.debug("About to update locked values")
+
+    # generate a dictionary that as key has the measurement name and as value has the record's unit
+    meas_units = {}
+    for name, record in measurements.items():
+        measurement_name = get_meas_name(name)
+        if "unit" in record:
+            meas_units[measurement_name] = record["unit"]
+        else:
+            meas_units[measurement_name] = ""
+
+    import json
+
+    locked_measurements.write_content(json.dumps(meas_units))
 
 
 def set_value_int(measurements, key, value, unit=None):

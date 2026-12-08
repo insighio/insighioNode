@@ -3,7 +3,6 @@ import logging
 
 import utils
 
-
 FLAG_FILE = "/locked_measurements.json"
 TEMP_FILE = FLAG_FILE + ".tmp"
 
@@ -28,6 +27,11 @@ def write_content(content):
         raise OSError("Unable to write locked measurements")
     if not utils.renameFlagFile(TEMP_FILE, FLAG_FILE):
         raise OSError("Unable to replace locked measurements")
+
+
+def delete_content():
+    if utils.existsFlagFile(FLAG_FILE):
+        utils.deleteFlagFile(FLAG_FILE)
 
 
 def save(snapshot):
