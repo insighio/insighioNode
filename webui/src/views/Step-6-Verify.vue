@@ -69,6 +69,8 @@ export default {
       this.configToStoreOdd = []
       this.configToStoreEven = []
       this.$storage.keys().forEach((key, index) => {
+        if (key == "meas-lock-snapshot") return
+
         const item = { key: key, value: this.$storage.get(key) }
 
         if (item.value === undefined || item.value === null || item.value === "null") return

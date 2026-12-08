@@ -39,7 +39,7 @@ export default {
     this.apply()
   },
   methods: {
-    apply() {
+    async apply() {
       this.isLoading = true
       this.saveError = ""
       const encodedParams = {}
@@ -48,6 +48,7 @@ export default {
       let requestFileSystemOptimization = this.$storage.get("request_fs_optimization")
 
       this.$storage.keys().forEach((key) => {
+        if (key.startsWith("meas-lock-snapshot")) return
         let value = this.$storage.get(key)
 
         if (typeof value === "object") {
@@ -81,23 +82,36 @@ export default {
         return
       }
 
-      fetchInternal(
-        "/save-config",
-        30000,
-        "POST",
-        { queryParams: config, encodedParams, requestFileSystemOptimization },
-        "json"
-      )
-        .then(() => {
-          this.$storage.clear()
-          this.requestReboot()
+      const lockEnabled =
+        config["meas-locked"] === "True" || config["meas-locked"] === "true" || config["meas-locked"] === true
+      try {
+        await fetchInternal("/locked_measurements", 30000, "POST", {
+          enabled: lockEnabled,
+          measurements: lockEnabled ? this.$storage.get("meas-lock-snapshot") : null
         })
-        .catch((err) => {
-          console.error("Error saving config:", err)
-          this.isLoading = false
-          this.saveError =
-            "Could not save your configuration. Your settings are still available. Check your device connection and try again."
-        })
+      } catch (err) {
+        console.error("Error saving locked measurements:", err)
+        this.isLoading = false
+        this.saveError = "Could not save locked measurements. Check the connection or return to step 4 and fetch values."
+        return
+      }
+
+      try {
+        await fetchInternal(
+          "/save-config",
+          30000,
+          "POST",
+          { queryParams: config, encodedParams, requestFileSystemOptimization },
+          "json"
+        )
+        this.$storage.clear()
+        this.requestReboot()
+      } catch (err) {
+        console.error("Error saving config:", err)
+        this.isLoading = false
+        this.saveError =
+          "Could not save your configuration. Check the connection and try again. The locked measurement snapshot may already have been saved."
+      }
     },
     requestReboot() {
       this.isLoading = false

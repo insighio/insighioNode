@@ -167,13 +167,11 @@ class Config:
         return queryString
 
     def post(self, data):
-        print("received config data: {}".format(data))
+        print("received configuration")
 
         import utils
 
         logging.debug("about to save queryParams: {}".format(data["queryParams"]))
-        utils.writeToFlagFile("/configLog", self.convert_params_to_string(data))
-
         try:
             from utils import configuration_handler
 
@@ -181,6 +179,7 @@ class Config:
                 data["queryParams"], configuration_handler.config_file, data["requestFileSystemOptimization"] == "true"
             )
             if conf_status:
+                utils.writeToFlagFile("/configLog", self.convert_params_to_string(data))
                 return {}, 200
             else:
                 return {}, 500
@@ -204,6 +203,35 @@ class ConfigTemp:
         except Exception as e:
             logging.exception(e, "Error applying configuration")
             return {}, 500
+
+
+class LockedMeasurements:
+    def get(self, data):
+        from utils import locked_measurements
+
+        try:
+            return locked_measurements.load(), 200
+        except (OSError, ValueError) as e:
+            logging.error("Unable to read locked measurements: {}".format(e))
+            return {"error": "Unable to read locked measurements"}, 500
+
+    def post(self, data):
+        from utils import locked_measurements
+
+        if not isinstance(data, dict) or type(data.get("enabled")) is not bool:
+            logging.error("Invalid locked measurements request")
+            return {"error": "Invalid locked measurements request"}, 400
+        if not data["enabled"]:
+            return {}, 200
+        try:
+            locked_measurements.save(data.get("measurements"))
+            return {}, 200
+        except ValueError as e:
+            logging.error("Invalid locked measurements: {}".format(e))
+            return {"error": "Invalid locked measurements"}, 400
+        except OSError as e:
+            logging.error("Unable to save locked measurements: {}".format(e))
+            return {"error": "Unable to save locked measurements"}, 500
 
     # implement /api/time endpoint get the epoch time from the client
     # in the form of a JSON object: { "epoch": 1625247600 }
@@ -569,14 +597,9 @@ class DeviceMeasurements:
 
             from apps.demo_console import scenario_utils
 
-            # wlan.active(False)
             res = scenario_utils.get_measurements()
-            # wlan.active(True)
-            # timeout_at = ticks_ms() + 15000
-            # while not wlan.isconnected() and ticks_ms() < timeout_at:
-            #     uasyncio.sleep_ms(100)
 
-            # in case a temp config has been generated and webserver timesout before
+            # in case a temp config has been generated and webserver timeout before
             # deleting it
             try:
                 import uos
@@ -890,6 +913,7 @@ def start(timeoutMs=120000):
 
     app.add_resource(Config, "/save-config")
     app.add_resource(ConfigTemp, "/save-config-temp")
+    app.add_resource(LockedMeasurements, "/locked_measurements")
     app.add_resource(DeviceMeasurements, "/device_measurements")
     app.add_resource(DevID, "/devid")
     app.add_resource(Login, "/login")

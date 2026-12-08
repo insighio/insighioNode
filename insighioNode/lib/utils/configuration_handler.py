@@ -90,6 +90,7 @@ configDict = {
     "_MEAS_I2C_1": "meas_i2c_1",
     "_MEAS_I2C_2": "meas_i2c_2",
     "_MEAS_KEYVALUE": "meas_keyvalue",
+    "_MEAS_LOCKED": "meas_locked",
     "_MEAS_NAME_MAPPING": "meas_name_mapping",
     "_MEAS_NAME_EXT_MAPPING": "meas_name_ext_mapping",
     "_MEAS_NETWORK_STAT_ENABLE": "meas_network_stat",
@@ -442,8 +443,8 @@ def apply_configuration(keyValuePairDictionary, config_file_explicit=config_file
         logging.exception(e, "error testing configuration")
         return False
 
-    # delete the temporary test configuration file
-    utils.renameFile(temp_config_to_test, config_file_explicit)
+    if not utils.renameFile(temp_config_to_test, config_file_explicit):
+        return False
 
     utils.clearCachedStates()
 

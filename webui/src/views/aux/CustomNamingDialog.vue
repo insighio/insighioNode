@@ -30,6 +30,36 @@
         </p>
         <p id="naming-alias-hint" class="naming-hint">Aliases may contain only letters, numbers and - _ / .</p>
 
+        <div class="naming-lock">
+          <label class="form-checkbox">
+            <input
+              type="checkbox"
+              :checked="lockEnabled"
+              :disabled="isLoading || !lockSupported || (!lockEnabled && !hasFetchedValues)"
+              @change="setLockEnabled($event.target.checked)"
+            />
+            <i class="form-icon"></i> Lock measurements
+          </label>
+          <p v-if="!lockSupported" class="naming-hint">
+            Locking is available for Wi-Fi and cellular only. Any saved lock is retained but inactive on this network.
+          </p>
+          <p v-else class="naming-hint">
+            Lock the measurements returned by the device. Missing readings are reported as "err".
+            Fetch values before locking; refresh and update the lock explicitly to change the saved list.
+          </p>
+          <div v-if="lockEnabled">
+            <span class="naming-hint">{{ Object.keys(lockedMeasurements).length }} measurements locked.</span>
+            <button
+              type="button"
+              class="btn btn-sm"
+              :disabled="isLoading || !lockSupported || !hasFetchedValues"
+              @click="updateLock"
+            >
+              Update locked measurements
+            </button>
+          </div>
+        </div>
+
         <div v-if="isLoading" class="naming-loading">
           <div class="naming-loading-text">
             <span class="loading" aria-hidden="true"></span>
@@ -39,6 +69,7 @@
             <span v-if="processState === 'sendingConfig'" role="status"
               >Sending configuration to the device&hellip;</span
             >
+            <span v-if="processState === 'loadingLock'" role="status">Loading locked measurements&hellip;</span>
             <span class="naming-elapsed" aria-hidden="true">{{ progressValue }}s</span>
           </div>
           <progress
@@ -167,6 +198,8 @@ export default {
       isSaveButtonVisible: false,
       isLoading: false,
       rawMeasurementsRetrieved: undefined,
+      lockedMeasurements: {},
+      lockEnabled: false,
       progressValue: 0,
       progressTimer: undefined,
       hasFetched: false,
@@ -186,6 +219,12 @@ export default {
     },
     knownUnits() {
       return new Set(this.unitOptions.map((unitObj) => unitObj.unit))
+    },
+    lockSupported() {
+      return ["wifi", "cellular"].includes(this.$storage.get("network"))
+    },
+    hasFetchedValues() {
+      return this.rawMeasurementsRetrieved && Object.keys(this.rawMeasurementsRetrieved).length > 0
     }
   },
   watch: {
@@ -267,9 +306,33 @@ export default {
       }
       return undefined
     },
-    initialize() {
+    async initialize() {
       this.unitOptions = getMapObject()
       console.log("this.unitOptions: ", this.unitOptions)
+
+      const savedLock = this.$storage.get("meas-locked")
+      this.lockEnabled = savedLock === true || savedLock === "True" || savedLock === "true"
+      if (this.lockEnabled) {
+        try {
+          let snapshot = this.$storage.get("meas-lock-snapshot")
+          if (!snapshot) {
+            this.isLoading = true
+            this.processState = "loadingLock"
+            snapshot = await fetchInternal("/locked_measurements")
+          }
+          const parsed = typeof snapshot === "string" ? JSON.parse(snapshot) : snapshot
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Object.keys(parsed).length) {
+            throw new Error("Locked measurements must be a non-empty object")
+          }
+          this.lockedMeasurements = parsed
+        } catch (e) {
+          console.error("Could not load locked measurements:", e)
+          showAlert("Could not load locked measurements. Fetch values and set the lock again.", { type: "error" })
+        } finally {
+          this.isLoading = false
+          this.processState = "idle"
+        }
+      }
 
       if (!this.loadCookie("meas-name-ext-mapping") && !this.loadCookie("meas-name-mapping")) {
         this.storedMapping = {}
@@ -311,6 +374,29 @@ export default {
 
         //populateTable(editedMapping)
       }
+      Object.entries(this.lockedMeasurements).forEach(([name, unit]) => {
+        const existing = this.measurements.find((measurement) => measurement.name === name)
+        if (existing) {
+          if (existing.unit == null) existing.unit = unit
+        } else {
+          this.measurements.push({ name, alias: "", unit, value: undefined })
+        }
+      })
+      if (this.lockEnabled) this.isSaveButtonVisible = true
+    },
+    setLockEnabled(enabled) {
+      this.lockEnabled = enabled
+      if (enabled) this.updateLock()
+      else this.lockedMeasurements = {}
+      this.isSaveButtonVisible = true
+    },
+    updateLock() {
+      this.lockedMeasurements = Object.fromEntries(
+        Object.entries(this.rawMeasurementsRetrieved).map(([name, record]) => [
+          name,
+          typeof record.unit === "string" ? record.unit : ""
+        ])
+      )
     },
     startProgress() {
       this.progressValue = 0
@@ -344,6 +430,7 @@ export default {
       var config = {} // or []
 
       cookieKeys.forEach((key) => {
+        if (key.startsWith("meas-lock-snapshot")) return
         let value = this.$storage.get(key)
 
         if (typeof value === "object") {
@@ -398,10 +485,9 @@ export default {
             .then((measurementNaming) => {
               this.processState = "idle"
               this.stopProgress()
+              this.rawMeasurementsRetrieved = { ...measurementNaming }
               this.addStaticValuesForNetwork(measurementNaming)
               console.log("measurements: ", measurementNaming)
-
-              this.rawMeasurementsRetrieved = { ...measurementNaming }
 
               const currentEdits = {}
               this.measurements.forEach((m) => (currentEdits[m.name] = m))
@@ -424,6 +510,17 @@ export default {
                 }
 
                 this.measurements.push(measurement)
+              })
+              Object.entries(this.lockedMeasurements).forEach(([name, unit]) => {
+                if (!Object.prototype.hasOwnProperty.call(measurementNaming, name)) {
+                  const previous = currentEdits[name] || this.storedMapping[name]
+                  this.measurements.push({
+                    name,
+                    alias: previous?.alias || "",
+                    unit: previous?.unit ?? unit,
+                    value: undefined
+                  })
+                }
               })
               this.measurements.sort((a, b) => a.name.localeCompare(b.name))
 
@@ -494,6 +591,12 @@ export default {
     storeData() {
       this.clearCookies()
       this.$storage.set("meas-name-ext-mapping", this.getAliasUnitPairs())
+      this.$storage.set("meas-locked", this.lockEnabled ? "True" : "False")
+      if (this.lockEnabled) {
+        this.$storage.set("meas-lock-snapshot", this.lockedMeasurements)
+      } else {
+        this.$storage.remove("meas-lock-snapshot")
+      }
       this.$emit("save")
     },
     validateMyForm() {
@@ -509,6 +612,22 @@ export default {
           setTimeout(() => document.getElementById("naming-alias-" + index)?.focus())
         })
         return false
+      }
+
+      if (this.lockEnabled) {
+        if (!Object.keys(this.lockedMeasurements).length) {
+          showAlert("Fetch values and update the locked measurements before continuing.", { type: "warning" })
+          return false
+        }
+        const names = new Set()
+        for (const measurement of this.measurements) {
+          const outputName = measurement.alias?.trim() || measurement.name
+          if (names.has(outputName)) {
+            showAlert(`Measurement names and aliases must be unique when locking: ${outputName}`, { type: "warning" })
+            return false
+          }
+          names.add(outputName)
+        }
       }
 
       this.storeData()
@@ -527,7 +646,7 @@ export default {
           const storedUnit =
             this.rawMeasurementsRetrieved && this.rawMeasurementsRetrieved[measurement.name]
               ? this.rawMeasurementsRetrieved[measurement.name].unit
-              : undefined
+              : this.lockedMeasurements[measurement.name] || undefined
 
           const alias = measurement.alias?.trim()
           if (alias) newConfigObj.alias = alias

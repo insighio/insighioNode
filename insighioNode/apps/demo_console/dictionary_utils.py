@@ -49,6 +49,26 @@ def set_value(measurements, key, value, unit=None):
     return False
 
 
+def add_locked_measurements(measurements):
+    if cfg.is_temp() or cfg.get("network") not in ("wifi", "cellular"):
+        return
+
+    if not cfg.get("_MEAS_LOCKED"):
+        return
+
+    from utils import locked_measurements
+
+    try:
+        locked = locked_measurements.load()
+    except (OSError, ValueError) as e:
+        logging.error("Unable to load locked measurements: {}".format(e))
+        return
+
+    for name, unit in locked.items():
+        if get_meas_name(name) not in measurements:
+            set_value(measurements, name, "err", unit or None)
+
+
 def set_value_int(measurements, key, value, unit=None):
     if value is not None:
         try:

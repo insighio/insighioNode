@@ -9,7 +9,7 @@ import logging
 from . import cfg
 from . import message_buffer
 from . import scenario_utils
-from .dictionary_utils import set_value_int
+from .dictionary_utils import add_locked_measurements, set_value_int
 import device_info
 import gc
 import machine
@@ -148,6 +148,7 @@ def executeMeasureAndUploadLoop():
         # get measurements
         logging.debug("Starting getting measurements...")
         measurements = scenario_utils.get_measurements()
+        add_locked_measurements(measurements)
         measurements.update(timestamp_obj)
 
         if is_first_run:
