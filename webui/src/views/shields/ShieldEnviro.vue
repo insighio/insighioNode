@@ -50,11 +50,35 @@
                 </select>
               </td>
               <td>
-                <select :id="`sdi12-cmd-${index}`" class="form-select" v-model="row.measCmd">
+                <select
+                  v-if="!row.isCustomCommand"
+                  :id="`sdi12-cmd-${index}`"
+                  class="form-select"
+                  v-model="row.measCmd"
+                  @change="row.isCustomCommand = row.measCmd === ''"
+                >
                   <option v-for="opt in sdi12CommandOptions" :key="opt.value" :value="opt.value">
                     {{ opt.label }}
                   </option>
                 </select>
+                <div v-else class="has-icon-right">
+                  <input
+                    :id="`sdi12-cmd-${index}`"
+                    type="text"
+                    class="form-input"
+                    maxlength="1"
+                    size="1"
+                    :aria-label="`Custom SDI12 command for sensor ${index + 1}`"
+                    v-model="row.measCmd"
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-clear form-icon"
+                    :aria-label="`Clear custom SDI12 command and use presets for sensor ${index + 1}`"
+                    title="Return to preset commands"
+                    @click="usePresetSdi12Command(row)"
+                  ></button>
+                </div>
               </td>
               <td>
                 <input
@@ -263,13 +287,15 @@ export default {
         { value: "C", label: "C" },
         { value: "R", label: "R" },
         { value: "V", label: "V" },
-        { value: "X", label: "X" }
+        { value: "X", label: "X" },
+        { value: "", label: "Custom" }
       ],
       sdi12Sensors: [],
       sdi12DefaultRow: {
         address: 0,
         measCmd: "M",
-        measSubCmd: ""
+        measSubCmd: "",
+        isCustomCommand: false
       },
       sdi12ConfigDefault: {
         warmupTimeMs: 1000
@@ -405,6 +431,10 @@ export default {
         this.getJsonObjectFromCookies("meas-sdi12") && this.getJsonObjectFromCookies("meas-sdi12").sensors
           ? this.getJsonObjectFromCookies("meas-sdi12").sensors
           : []
+      this.sdi12Sensors = this.sdi12Sensors.map((row) => ({
+        ...row,
+        isCustomCommand: !this.sdi12CommandOptions.some((option) => option.value && option.value === row.measCmd)
+      }))
 
       this.sdi12Config =
         this.getJsonObjectFromCookies("meas-sdi12") && this.getJsonObjectFromCookies("meas-sdi12").config
@@ -444,10 +474,22 @@ export default {
     addSdi12Row() {
       this.sdi12Sensors.push({ ...this.sdi12DefaultRow })
     },
+    usePresetSdi12Command(row) {
+      row.isCustomCommand = false
+      row.measCmd = this.sdi12DefaultRow.measCmd
+    },
     addModbusRow() {
       this.modbusSensors.push({ ...this.modbusDefaultRow })
     },
     validateMyForm() {
+      for (const [index, row] of this.sdi12Sensors.entries()) {
+        if (
+          row.isCustomCommand &&
+          !this.validateElemValue(row.measCmd, `SDI12 command (one character) for sensor ${index + 1}`, "^.$")
+        ) {
+          return
+        }
+      }
       this.storeData()
     },
     clearCookies() {
@@ -461,7 +503,12 @@ export default {
     storeData() {
       this.clearCookies()
 
-      this.$storage.set("meas-sdi12", { sensors: this.sdi12Sensors, config: this.sdi12Config })
+      const sdi12Sensors = this.sdi12Sensors.map((row) => {
+        const sensor = { ...row }
+        delete sensor.isCustomCommand
+        return sensor
+      })
+      this.$storage.set("meas-sdi12", { sensors: sdi12Sensors, config: this.sdi12Config })
       this.$storage.set("meas-modbus", { sensors: this.modbusSensors, config: this.modbusConfig })
       this.$storage.set("meas-adc", this.adcConfig)
       this.$storage.set("meas-pulseCounter", this.pulseCounterConfig)
