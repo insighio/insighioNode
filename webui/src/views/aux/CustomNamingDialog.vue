@@ -29,6 +29,11 @@
           current values from the device; this can take up to a minute.
         </p>
         <p id="naming-alias-hint" class="naming-hint">Aliases may contain only letters, numbers and - _ / .</p>
+        <p class="naming-hint">
+          Remove clears the alias, custom unit and lock entry when you save, not sensor readings. Fetching can restore
+          the row with defaults. Removing the last locked row turns locking off.
+        </p>
+        <p class="sr-only" role="status">{{ removalStatus }}</p>
 
         <div class="naming-lock">
           <label class="form-checkbox">
@@ -97,6 +102,7 @@
                 <th scope="col">Alias</th>
                 <th scope="col">Unit</th>
                 <th scope="col">Value</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -142,6 +148,17 @@
                   </select>
                 </td>
                 <td class="naming-value" data-label="Value">{{ formatValue(measurement.value) }}</td>
+                <td class="naming-actions">
+                  <button
+                    :id="'naming-remove-' + index"
+                    type="button"
+                    class="btn btn-danger naming-remove"
+                    :aria-label="`Remove ${measurement.name}, its alias, custom unit and lock entry`"
+                    @click="removeMeasurement(measurement)"
+                  >
+                    Remove
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -198,6 +215,7 @@ export default {
     return {
       storedMapping: undefined,
       measurements: [],
+      removalStatus: "",
       unitOptions: [],
       isSaveButtonVisible: false,
       isLoading: false,
@@ -237,8 +255,9 @@ export default {
       handler(open) {
         if (open) {
           this.returnFocusTo = document.activeElement
+          this.initialize()
           this.$nextTick(() => {
-            if (this.measurements.length === 0) this.$refs.fetchButton?.focus()
+            if (this.measurements.length === 0 && !this.isLoading) this.$refs.fetchButton?.focus()
             else this.$refs.dialog?.focus()
           })
         } else {
@@ -248,9 +267,6 @@ export default {
         }
       }
     }
-  },
-  mounted() {
-    this.initialize()
   },
   beforeUnmount() {
     clearInterval(this.progressTimer)
@@ -292,6 +308,22 @@ export default {
     formatValue(value) {
       return value === undefined || value === null || value === "" ? "\u2014" : value
     },
+    removeMeasurement(measurement) {
+      const index = this.measurements.indexOf(measurement)
+      const wasLocked = Object.prototype.hasOwnProperty.call(this.lockedMeasurements, measurement.name)
+      this.measurements.splice(index, 1)
+      delete this.storedMapping[measurement.name]
+      delete this.lockedMeasurements[measurement.name]
+      if (wasLocked && !Object.keys(this.lockedMeasurements).length) this.lockEnabled = false
+      this.isSaveButtonVisible = true
+      this.removalStatus = `${measurement.name} removed. Save to keep this change.`
+      this.$nextTick(() => {
+        const nextIndex = Math.min(index, this.measurements.length - 1)
+        const nextButton = this.$refs.dialog?.querySelector(`#naming-remove-${nextIndex}`)
+        const target = nextButton || this.$refs.fetchButton
+        target?.focus()
+      })
+    },
     loadCookie(name) {
       let obj = this.$storage.get(name)
 
@@ -311,6 +343,13 @@ export default {
       return undefined
     },
     async initialize() {
+      this.measurements = []
+      this.storedMapping = undefined
+      this.lockedMeasurements = {}
+      this.rawMeasurementsRetrieved = undefined
+      this.isSaveButtonVisible = false
+      this.hasFetched = false
+      this.removalStatus = ""
       this.unitOptions = getMapObject()
       console.log("this.unitOptions: ", this.unitOptions)
 
@@ -328,7 +367,7 @@ export default {
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Object.keys(parsed).length) {
             throw new Error("Locked measurements must be a non-empty object")
           }
-          this.lockedMeasurements = parsed
+          this.lockedMeasurements = { ...parsed }
         } catch (e) {
           console.error("Could not load locked measurements:", e)
           showAlert("Could not load locked measurements. Fetch values and set the lock again.", { type: "error" })
@@ -845,6 +884,13 @@ export default {
   background: #f7fafb;
 }
 
+.btn.naming-remove {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 0.4rem;
+  white-space: nowrap;
+}
+
 .naming-nowrap {
   white-space: nowrap;
 }
@@ -946,6 +992,14 @@ export default {
     grid-row: 1;
     grid-column: 2;
     text-align: right;
+  }
+
+  .naming-table .naming-actions {
+    grid-column: 1 / -1;
+  }
+
+  .naming-actions .naming-remove {
+    width: 100%;
   }
 
   .modal-footer.naming-footer {
