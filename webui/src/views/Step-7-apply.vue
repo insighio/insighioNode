@@ -55,7 +55,7 @@ export default {
           value = JSON.stringify(value)
         }
 
-        if (value === undefined || value === null || value === "null") return
+        if (value === undefined || value === null || (value === "null" && key !== "meas-lock-missing-value")) return
 
         isConfigValid = true
         if (key === "wifi-ssid" || key === "wifi-pass") {
@@ -63,6 +63,7 @@ export default {
           config[key] = value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")
         } else if (
           key === "meas-name-mapping" ||
+          key === "meas-lock-missing-value" ||
           key === "meas-name-ext-mapping" ||
           key === "meas-keyvalue" ||
           key === "meas-sdi12" ||

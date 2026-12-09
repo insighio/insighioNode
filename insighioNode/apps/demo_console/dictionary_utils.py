@@ -60,9 +60,12 @@ def add_locked_measurements(measurements):
         _update_locked_measurements(measurements)
         return
 
+    missing_value = cfg.get("_MEAS_LOCK_MISSING_VALUE")
+    if missing_value is None:
+        missing_value = "err"
     for name, unit in locked.items():
         if get_meas_name(name) not in measurements:
-            set_value(measurements, name, "err", unit or None)
+            set_value(measurements, name, missing_value, unit or None)
 
 
 def _update_locked_measurements(measurements):

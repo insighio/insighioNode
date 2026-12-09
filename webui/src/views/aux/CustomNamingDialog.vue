@@ -53,9 +53,21 @@
             Locking is available for Wi-Fi and cellular only. Any saved lock is retained but inactive on this network.
           </p>
           <p v-else class="naming-hint">
-            Lock the measurements returned by the device. Missing readings are reported as "err". Fetch values before
-            locking; refresh and update the lock explicitly to change the saved list.
+            Lock the measurements returned by the device. Fetch values before locking; refresh and update the lock
+            explicitly to change the saved list.
           </p>
+          <div class="naming-lock-fallback">
+            <label for="naming-lock-missing-value">Value for missing measurements</label>
+            <input
+              id="naming-lock-missing-value"
+              v-model="lockMissingValue"
+              class="form-input"
+              type="text"
+              :disabled="isLoading || !lockSupported"
+              @input="isSaveButtonVisible = true"
+            />
+            <p class="naming-hint">Sent as text for every missing locked measurement. Default: err.</p>
+          </div>
           <div v-if="lockEnabled">
             <span class="naming-hint">{{ Object.keys(lockedMeasurements).length }} measurements locked.</span>
             <button
@@ -222,6 +234,7 @@ export default {
       rawMeasurementsRetrieved: undefined,
       lockedMeasurements: {},
       lockEnabled: false,
+      lockMissingValue: "err",
       progressValue: 0,
       progressTimer: undefined,
       hasFetched: false,
@@ -355,6 +368,7 @@ export default {
 
       const savedLock = this.$storage.get("meas-locked")
       this.lockEnabled = savedLock === true || savedLock === "True" || savedLock === "true"
+      this.lockMissingValue = this.$storage.get("meas-lock-missing-value") || "err"
       if (this.lockEnabled) {
         try {
           let snapshot = this.$storage.get("meas-lock-snapshot")
@@ -480,7 +494,7 @@ export default {
           value = JSON.stringify(value)
         }
 
-        if (value === undefined || value === null || value === "null") return
+        if (value === undefined || value === null || (value === "null" && key !== "meas-lock-missing-value")) return
 
         console.log("cookie: ", key, " value: ", value)
         configString += key + "=" + value + "&"
@@ -635,6 +649,7 @@ export default {
       this.clearCookies()
       this.$storage.set("meas-name-ext-mapping", this.getAliasUnitPairs())
       this.$storage.set("meas-locked", this.lockEnabled ? "True" : "False")
+      this.$storage.set("meas-lock-missing-value", this.lockMissingValue)
       if (this.lockEnabled) {
         this.$storage.set("meas-lock-snapshot", this.lockedMeasurements)
       } else {
@@ -654,6 +669,11 @@ export default {
           // Run after the alert has restored focus to the button that opened it.
           setTimeout(() => document.getElementById("naming-alias-" + index)?.focus())
         })
+        return false
+      }
+
+      if (!this.lockMissingValue.trim()) {
+        showAlert("Enter a value for missing measurements.", { type: "warning" })
         return false
       }
 
@@ -802,6 +822,18 @@ export default {
 
 .naming-lock > .naming-hint:last-child {
   margin-bottom: 0;
+}
+
+.naming-lock-fallback {
+  margin-bottom: 0.5rem;
+}
+
+.naming-lock-fallback .form-input {
+  max-width: 20rem;
+}
+
+.naming-lock-fallback .naming-hint {
+  margin: 0.25rem 0 0;
 }
 
 .naming-loading {

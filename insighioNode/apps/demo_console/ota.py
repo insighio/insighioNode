@@ -345,9 +345,12 @@ def urlDecodeComponentForKeys(keyValueDict):
     for key in keyValueDict:
         value = keyValueDict[key]
 
-        if value and isinstance(value, str) and (value.startswith("%7B") or value.startswith("%5B")):
+        if value and isinstance(value, str) and (
+            key == "meas-lock-missing-value" or value.startswith("%7B") or value.startswith("%5B")
+        ):
             try:
-                value = value.replace("'", '"')  # TODO - temp fix because server processed the data, TO REVISIT!
+                if key != "meas-lock-missing-value":
+                    value = value.replace("'", '"')  # TODO - temp fix because server processed the data, TO REVISIT!
                 keyValueDict[key] = parse.unquote_to_bytes(value).decode()
                 logging.debug("url decoded key: {} before value: {} after value: {}".format(key, value, keyValueDict[key]))
             except Exception as e:

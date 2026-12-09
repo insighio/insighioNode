@@ -32,6 +32,7 @@ _MEAS_NAME_EXT_MAPPING=<meas-name-ext-mapping>
 
 """ Enable the locally stored measurement snapshot """
 _MEAS_LOCKED=<meas-locked>
+_MEAS_LOCK_MISSING_VALUE=<meas-lock-missing-value>
 
 ''' measurements that are controlled by boolean values '''
 _MEAS_BATTERY_STAT_ENABLE = <meas-battery-stat>

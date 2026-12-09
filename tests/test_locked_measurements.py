@@ -131,6 +131,22 @@ def test_unconfigured_lock_and_healthy_alias_are_unchanged(locked_runtime):
     assert untouched == {"temperature": {"value": 21}}
 
 
+@pytest.mark.parametrize("network", ["wifi", "cellular"])
+@pytest.mark.parametrize("missing_value", ["-999", "None", "not available"])
+def test_configured_missing_value_is_sent_as_text(locked_runtime, network, missing_value):
+    settings, _, dictionary, wifi, cellular, _ = locked_runtime
+    settings["network"] = network
+    settings["_MEAS_LOCK_MISSING_VALUE"] = missing_value
+    measurements = {"humidity": {"value": 0, "unit": "%RH"}}
+    dictionary.add_locked_measurements(measurements)
+    buffered = json.loads(json.dumps(measurements))
+    payload = wifi.create_message("device", buffered) if network == "wifi" else cellular.create_message_senml("device", buffered)
+    records = {record["n"]: record for record in json.loads(payload)}
+    assert records["temperature"]["vs"] == missing_value
+    assert records["temperature"]["u"] == "F"
+    assert records["humidity"]["v"] == 0
+
+
 def test_generated_config_contains_only_boolean(locked_runtime):
     settings, _, dictionary, _, _, _ = locked_runtime
     template = (APP / "templ/common_templ.py").read_text()
@@ -237,6 +253,64 @@ def test_reconfiguration_preserves_local_snapshot_without_rewriting(config_handl
     values = handler.get_config_values(False)
     assert values["meas_locked"] == "True"
     assert all("humidity" not in str(value) for value in values.values())
+
+
+@pytest.mark.parametrize("value", ["None", "null", "true", "undefined", "-999", "a'b\\c & <tag>\nnext"])
+def test_missing_value_configuration_round_trip(config_handler, value):
+    handler, _, files, _ = config_handler
+    assert handler.apply_configuration(
+        {"network": "wifi", "meas-locked": "True", "meas-lock-missing-value": value},
+        request_file_system_optimization=False,
+    )
+    tree = ast.parse(files[handler.config_file])
+    assignment = next(
+        node for node in tree.body
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "_MEAS_LOCK_MISSING_VALUE" for target in node.targets)
+    )
+    assert ast.literal_eval(assignment.value) == value
+    handler.cfg._MEAS_LOCK_MISSING_VALUE = value
+    assert handler.get_config_values(False)["meas_lock_missing_value"] == value
+    assert handler.get_config_values(False, True)["meas-lock-missing-value"] == value
+
+
+def test_missing_value_legacy_and_invalid_configuration(config_handler):
+    handler, _, files, _ = config_handler
+    assert handler.apply_configuration(
+        {"network": "wifi", "meas-lock-missing-value": ""}, request_file_system_optimization=False
+    )
+    assert "_MEAS_LOCK_MISSING_VALUE='err'" in files[handler.config_file]
+    assert not handler.apply_configuration(
+        {"network": "wifi", "meas-lock-missing-value": "  "}, request_file_system_optimization=False
+    )
+    assert not handler.apply_configuration(
+        {"network": "wifi", "meas-lock-missing-value": 123}, request_file_system_optimization=False
+    )
+
+
+@pytest.mark.parametrize("value", ["true", "None", "a'b\\c & <tag>"])
+def test_missing_value_round_trips_through_remote_configuration(config_handler, monkeypatch, value):
+    handler, _, files, _ = config_handler
+    parse = load_module("test_micro_url_parse", ROOT / "lib-external/microUrllib/microUrllib/parse.py")
+    micro_urllib = types.ModuleType("external.microUrllib")
+    micro_urllib.parse = parse
+    monkeypatch.setitem(sys.modules, "external.microUrllib", micro_urllib)
+    source = (APP / "ota.py").read_text()
+    tree = ast.parse(source)
+    decoder = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "urlDecodeComponentForKeys")
+    namespace = {"logging": logging}
+    exec(compile(ast.Module(body=[decoder], type_ignores=[]), "ota.py", "exec"), namespace)
+
+    handler.cfg._MEAS_LOCK_MISSING_VALUE = value
+    params = handler.stringParamsToDict(handler.get_URI_param())
+    namespace["urlDecodeComponentForKeys"](params)
+    assert params["meas-lock-missing-value"] == value
+    assert handler.apply_configuration(params, request_file_system_optimization=False)
+    generated = ast.parse(files[handler.config_file])
+    assignment = next(
+        node for node in generated.body
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "_MEAS_LOCK_MISSING_VALUE" for target in node.targets)
+    )
+    assert ast.literal_eval(assignment.value) == value
 
 
 def test_apply_rejects_missing_snapshot(config_handler):

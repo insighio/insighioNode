@@ -87,6 +87,23 @@ test("locking captures only fetched readings and refresh preserves a missing loc
   assert.equal(reopened.$storage.get("meas-locked"), "False")
 })
 
+test("missing value defaults to err and saves a shared text value", async () => {
+  const { dialog, data, ready } = makeDialog(
+    { network: "wifi", "meas-locked": "True", "meas-lock-snapshot": { temp: "Cel" } },
+    { current: {} }
+  )
+  await ready
+  assert.equal(dialog.lockMissingValue, "err")
+  dialog.lockMissingValue = "-999"
+  assert.equal(dialog.validateMyForm(), true)
+  assert.equal(data.get("meas-lock-missing-value"), "-999")
+  await dialog.initialize()
+  assert.equal(dialog.lockMissingValue, "-999")
+  dialog.lockMissingValue = " "
+  assert.equal(dialog.validateMyForm(), false)
+  assert.equal(data.get("meas-lock-missing-value"), "-999")
+})
+
 function makeApply(initial, failingPath) {
   const source = fs.readFileSync(new URL("../src/views/Step-7-apply.vue", import.meta.url), "utf8")
   const script = parse(source).descriptor.script.content.replace(/^import .*$/gm, "").replace("export default", "component =")
@@ -127,6 +144,16 @@ for (const enabled of [true, false]) {
     assert.equal(configRequest.lockedMeasurements, undefined)
   })
 }
+
+test("applying preserves and encodes a missing value including the literal null", async () => {
+  for (const value of ["null", "a'b\\c & <tag>"]) {
+    const { dialog, requests } = makeApply({ "meas-locked": "False", "meas-lock-missing-value": value })
+    await dialog.apply()
+    const config = requests[1].body
+    assert.equal(config.queryParams["meas-lock-missing-value"], value)
+    assert.equal(config.encodedParams["meas-lock-missing-value"], encodeURIComponent(value))
+  }
+})
 
 test("snapshot save failure prevents configuration apply and preserves the draft", async () => {
   const { dialog, data, requests } = makeApply(
