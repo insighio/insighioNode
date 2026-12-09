@@ -35,7 +35,11 @@
             <input
               type="checkbox"
               :checked="lockEnabled"
-              :disabled="isLoading || !lockSupported || (!lockEnabled && !hasFetchedValues)"
+              :disabled="
+                isLoading ||
+                !lockSupported ||
+                (!lockEnabled && !hasFetchedValues && !Object.keys(lockedMeasurements).length)
+              "
               @change="setLockEnabled($event.target.checked)"
             />
             <i class="form-icon"></i> Lock measurements
@@ -44,8 +48,8 @@
             Locking is available for Wi-Fi and cellular only. Any saved lock is retained but inactive on this network.
           </p>
           <p v-else class="naming-hint">
-            Lock the measurements returned by the device. Missing readings are reported as "err".
-            Fetch values before locking; refresh and update the lock explicitly to change the saved list.
+            Lock the measurements returned by the device. Missing readings are reported as "err". Fetch values before
+            locking; refresh and update the lock explicitly to change the saved list.
           </p>
           <div v-if="lockEnabled">
             <span class="naming-hint">{{ Object.keys(lockedMeasurements).length }} measurements locked.</span>
@@ -387,7 +391,7 @@ export default {
     setLockEnabled(enabled) {
       this.lockEnabled = enabled
       if (enabled) this.updateLock()
-      else this.lockedMeasurements = {}
+      //else this.lockedMeasurements = {}
       this.isSaveButtonVisible = true
     },
     updateLock() {
