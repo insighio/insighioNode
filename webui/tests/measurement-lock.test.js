@@ -39,7 +39,7 @@ function makeDialog(initial, readings) {
   }
   vm.runInNewContext(script, context)
   const component = context.component
-  const dialog = { ...component.data(), $storage: storage, $refs: {}, $emit() {} }
+  const dialog = { ...component.data(), $storage: storage, $refs: {}, $emit() {}, $nextTick: (callback) => callback() }
   for (const [name, method] of Object.entries(component.methods)) dialog[name] = method.bind(dialog)
   for (const [name, getter] of Object.entries(component.computed)) {
     if (typeof getter === "function") Object.defineProperty(dialog, name, { get: getter.bind(dialog) })
@@ -178,4 +178,104 @@ test("locking rejects colliding output names", async () => {
   dialog.measurements.find((measurement) => measurement.name === "temp").alias = "humidity"
   assert.equal(dialog.validateMyForm(), false)
   assert.match(alerts[0], /unique/)
+})
+
+test("removing a saved row deletes its alias, custom unit and lock entry only on save", async () => {
+  const initial = {
+    network: "wifi",
+    "meas-locked": "True",
+    "meas-name-ext-mapping": { temp: { alias: "outside", unit: "K" } },
+    "meas-lock-snapshot": { temp: "Cel", humidity: "%RH" }
+  }
+  const { dialog, data, ready } = makeDialog(initial, { current: {} })
+  await ready
+  dialog.removeMeasurement(dialog.measurements.find((measurement) => measurement.name === "temp"))
+  assert.equal(
+    dialog.measurements.some((measurement) => measurement.name === "temp"),
+    false
+  )
+  assert.equal(dialog.storedMapping.temp, undefined)
+  assert.deepEqual(JSON.parse(JSON.stringify(dialog.lockedMeasurements)), { humidity: "%RH" })
+  assert.equal(dialog.lockEnabled, true)
+  assert.equal(data.get("meas-name-ext-mapping").temp.alias, "outside")
+  assert.equal(data.get("meas-lock-snapshot").temp, "Cel")
+  assert.equal(dialog.validateMyForm(), true)
+  assert.deepEqual(JSON.parse(JSON.stringify(data.get("meas-name-ext-mapping"))), {})
+  assert.deepEqual(JSON.parse(JSON.stringify(data.get("meas-lock-snapshot"))), { humidity: "%RH" })
+})
+
+test("removing the final locked row disables locking and can save an empty list", async () => {
+  const { dialog, data, ready } = makeDialog(
+    { network: "wifi", "meas-locked": "True", "meas-lock-snapshot": { temp: "Cel" } },
+    { current: {} }
+  )
+  await ready
+  let fetchFocused = false
+  dialog.$refs.fetchButton = { focus: () => (fetchFocused = true) }
+  dialog.removeMeasurement(dialog.measurements[0])
+  assert.equal(dialog.lockEnabled, false)
+  assert.equal(dialog.measurements.length, 0)
+  assert.equal(dialog.isSaveButtonVisible, true)
+  assert.equal(fetchFocused, true)
+  assert.equal(dialog.validateMyForm(), true)
+  assert.equal(data.get("meas-locked"), "False")
+  assert.equal(data.has("meas-lock-snapshot"), false)
+})
+
+test("reopening discards unsaved removal and restores the saved alias, unit and lock", async () => {
+  const { dialog, ready } = makeDialog(
+    {
+      network: "wifi",
+      "meas-name-ext-mapping": { temp: { alias: "outside", unit: "K" } },
+      "meas-locked": "True",
+      "meas-lock-snapshot": { temp: "Cel" }
+    },
+    { current: {} }
+  )
+  await ready
+  dialog.removeMeasurement(dialog.measurements[0])
+  await dialog.initialize()
+  assert.equal(dialog.measurements.length, 1)
+  assert.equal(dialog.measurements[0].alias, "outside")
+  assert.equal(dialog.measurements[0].unit, "K")
+  assert.equal(dialog.lockEnabled, true)
+  assert.equal(dialog.lockedMeasurements.temp, "Cel")
+  assert.equal(dialog.removalStatus, "")
+})
+
+test("refresh does not restore deleted aliases or custom units, or silently re-lock a removed row", async () => {
+  const readings = { current: { temp: { value: 20, unit: "Cel" }, humidity: { value: 40, unit: "%RH" } } }
+  const { dialog, ready } = makeDialog(
+    {
+      network: "wifi",
+      "meas-name-mapping": { temp: "outside" },
+      "meas-locked": "True",
+      "meas-lock-snapshot": { temp: "Cel", humidity: "%RH" }
+    },
+    readings
+  )
+  await ready
+  dialog.measurements.find((measurement) => measurement.name === "temp").unit = "K"
+  dialog.removeMeasurement(dialog.measurements.find((measurement) => measurement.name === "temp"))
+  await fetchValues(dialog)
+  const restored = dialog.measurements.find((measurement) => measurement.name === "temp")
+  assert.equal(restored.alias, "")
+  assert.equal(restored.unit, "Cel")
+  assert.deepEqual(JSON.parse(JSON.stringify(dialog.lockedMeasurements)), { humidity: "%RH" })
+  dialog.updateLock()
+  assert.deepEqual(JSON.parse(JSON.stringify(dialog.lockedMeasurements)), { temp: "Cel", humidity: "%RH" })
+})
+
+test("removing an alias-only row preserves other edits and moves focus to the next removal button", async () => {
+  const { dialog, data, ready } = makeDialog(
+    { network: "wifi", "meas-name-ext-mapping": { temp: { alias: "outside" }, humidity: { alias: "wet" } } },
+    { current: {} }
+  )
+  await ready
+  let focusedSelector
+  dialog.$refs.dialog = { querySelector: (selector) => ({ focus: () => (focusedSelector = selector) }) }
+  dialog.removeMeasurement(dialog.measurements.find((measurement) => measurement.name === "humidity"))
+  assert.equal(focusedSelector, "#naming-remove-0")
+  assert.equal(dialog.validateMyForm(), true)
+  assert.deepEqual(JSON.parse(JSON.stringify(data.get("meas-name-ext-mapping"))), { temp: { alias: "outside" } })
 })
