@@ -175,17 +175,21 @@ class Config:
         try:
             from utils import configuration_handler
 
+            error_details = {}
             conf_status = configuration_handler.apply_configuration(
-                data["queryParams"], configuration_handler.config_file, data["requestFileSystemOptimization"] == "true"
+                data["queryParams"],
+                configuration_handler.config_file,
+                data["requestFileSystemOptimization"] == "true",
+                error_details,
             )
             if conf_status:
                 utils.writeToFlagFile("/configLog", self.convert_params_to_string(data))
                 return {}, 200
             else:
-                return {}, 500
+                return {"error": error_details.get("code", "configuration_apply_failed")}, 500
         except Exception as e:
             logging.exception(e, "Error applying configuration")
-            return {}, 500
+            return {"error": "configuration_apply_failed"}, 500
 
 
 class ConfigTemp:

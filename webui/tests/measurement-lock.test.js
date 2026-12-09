@@ -4,6 +4,7 @@ import test from "node:test"
 import { setImmediate } from "node:timers"
 import vm from "node:vm"
 import { parse } from "@vue/compiler-sfc"
+import { fetchInternal } from "../src/js/utils.js"
 
 const source = fs.readFileSync(new URL("../src/views/aux/CustomNamingDialog.vue", import.meta.url), "utf8")
 const script = parse(source).descriptor.script.content
@@ -104,7 +105,7 @@ test("missing value defaults to err and saves a shared text value", async () => 
   assert.equal(data.get("meas-lock-missing-value"), "-999")
 })
 
-function makeApply(initial, failingPath) {
+function makeApply(initial, failingPath, failure = new Error("request failed")) {
   const source = fs.readFileSync(new URL("../src/views/Step-7-apply.vue", import.meta.url), "utf8")
   const script = parse(source).descriptor.script.content.replace(/^import .*$/gm, "").replace("export default", "component =")
   const requests = []
@@ -113,7 +114,7 @@ function makeApply(initial, failingPath) {
     console: { log() {}, error() {} },
     fetchInternal: (path, timeout, method, body) => {
       requests.push({ path, body })
-      if (path === failingPath) return Promise.reject(new Error("request failed"))
+      if (path === failingPath) return Promise.reject(failure)
       return Promise.resolve({})
     }
   }
@@ -175,6 +176,52 @@ test("configuration failure preserves the draft after saving the snapshot", asyn
   assert.deepEqual(requests.map((request) => request.path), ["/locked_measurements", "/save-config"])
   assert.match(dialog.saveError, /snapshot may already have been saved/i)
   assert.equal(data.get("meas-locked"), "True")
+})
+
+for (const [failure, expected] of [
+  [{ code: "configuration_validation_failed", status: 500 }, /invalid values or formatting/i],
+  [{ code: "configuration_storage_failed", status: 500 }, /device storage/i],
+  [{ code: "configuration_apply_failed", status: 500 }, /HTTP 500/],
+  [{ code: "timeout" }, /did not respond in time.*may already have been applied/i],
+  [new Error("connection lost"), /connection.*may already have been applied/i],
+  [{ status: 500 }, /HTTP 500/]
+]) {
+  test(`configuration failure explains ${failure.code || failure.message || "legacy HTTP error"}`, async () => {
+    const { dialog, data, requests } = makeApply({ network: "wifi" }, "/save-config", failure)
+    await dialog.apply()
+    assert.match(dialog.saveError, expected)
+    assert.equal(data.get("network"), "wifi")
+    assert.deepEqual(requests.map((request) => request.path), ["/locked_measurements", "/save-config"])
+  })
+}
+
+test("locked measurement rejection points back to measurement settings", async () => {
+  const { dialog, requests } = makeApply({ "meas-locked": "True" }, "/locked_measurements", { status: 400 })
+  await dialog.apply()
+  assert.match(dialog.saveError, /invalid.*step 4/i)
+  assert.deepEqual(requests.map((request) => request.path), ["/locked_measurements"])
+})
+
+test("fetchInternal preserves device error codes and falls back for non-JSON errors", async () => {
+  const originalFetch = globalThis.fetch
+  try {
+    for (const [body, code] of [['{"error":"configuration_validation_failed"}', "configuration_validation_failed"], ["", undefined]]) {
+      globalThis.fetch = async () => new Response(body, { status: 500 })
+      await assert.rejects(fetchInternal("/save-config"), (error) => error.status === 500 && error.code === code)
+    }
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("fetchInternal times out while waiting for the response body", async () => {
+  const originalFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async () => ({ ok: true, text: () => new Promise(() => {}) })
+    await assert.rejects(fetchInternal("/save-config", 10), (error) => error.code === "timeout")
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test("binary networks retain the saved lock but cannot enable it", async () => {

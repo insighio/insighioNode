@@ -5,7 +5,9 @@ export function fetchInternal(url, timeout = 30000, method = "GET", body = null,
 
     const timeoutId = setTimeout(() => {
       controller.abort()
-      reject(new Error("Request timed out"))
+      const error = new Error("Request timed out")
+      error.code = "timeout"
+      reject(error)
     }, timeout)
 
     // Add cache-busting parameter
@@ -30,8 +32,6 @@ export function fetchInternal(url, timeout = 30000, method = "GET", body = null,
 
     fetch("http://192.168.4.1" + url, fetchOptions)
       .then((response) => {
-        clearTimeout(timeoutId)
-
         // If responseType is 'response', return the raw response object
         if (responseType === "response") {
           console.log("response raw")
@@ -39,16 +39,17 @@ export function fetchInternal(url, timeout = 30000, method = "GET", body = null,
         }
 
         if (!response.ok) {
-          // Try to parse error as JSON, but don't fail if it's not JSON
           return response.text().then((text) => {
+            let body
             try {
-              console.log("response not ok, trying to parse error JSON")
-              const err = JSON.parse(text)
-              throw new Error(err.message || `Request failed with status: ${response.status}`)
+              body = JSON.parse(text)
             } catch (e) {
               console.log("Error parsing JSON response: ", e)
-              throw new Error(`Request failed with status: ${response.status}`, { cause: e })
             }
+            const error = new Error(body?.message || `Request failed with status: ${response.status}`)
+            error.status = response.status
+            error.code = body?.error
+            throw error
           })
         }
         console.log("response ok, processing response")
@@ -85,6 +86,7 @@ export function fetchInternal(url, timeout = 30000, method = "GET", body = null,
         })
       })
       .then((data) => {
+        clearTimeout(timeoutId)
         console.log("fetched: ", url, ", data: ", data)
         resolve(data)
       })

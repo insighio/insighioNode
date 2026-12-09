@@ -358,7 +358,9 @@ def stringParamsToDict(configurationParameters):
     return keyValueDict
 
 
-def apply_configuration(keyValuePairDictionary, config_file_explicit=config_file, request_file_system_optimization=True):
+def apply_configuration(
+    keyValuePairDictionary, config_file_explicit=config_file, request_file_system_optimization=True, error_details=None
+):
     gc.collect()
 
     utils.copyFile(config_file_explicit, config_file_explicit + ".prev")
@@ -433,7 +435,10 @@ def apply_configuration(keyValuePairDictionary, config_file_explicit=config_file
 
     # create new
     temp_config_to_test = config_file_explicit.replace(".py", "_test.py")
-    utils.writeToFile(temp_config_to_test, contents)
+    if not utils.writeToFile(temp_config_to_test, contents):
+        if error_details is not None:
+            error_details["code"] = "configuration_storage_failed"
+        return False
 
     try:
         # try to import file, if import fails, the file is considered invalid
@@ -441,9 +446,13 @@ def apply_configuration(keyValuePairDictionary, config_file_explicit=config_file
         logging.debug("Configuration test passed for file: " + temp_config_to_test)
     except Exception as e:
         logging.exception(e, "error testing configuration")
+        if error_details is not None:
+            error_details["code"] = "configuration_validation_failed"
         return False
 
     if not utils.renameFile(temp_config_to_test, config_file_explicit):
+        if error_details is not None:
+            error_details["code"] = "configuration_storage_failed"
         return False
 
     utils.clearCachedStates()

@@ -7,7 +7,7 @@
       </div>
       <p v-if="isLoading" class="empty-title h5">Applying Configuration...</p>
       <div v-else-if="saveError">
-        <p class="empty-title h5">Configuration not saved</p>
+        <p class="empty-title h5">Configuration could not be confirmed</p>
         <p class="toast toast-error" role="alert">{{ saveError }}</p>
         <button class="btn btn-primary apply-retry" @click="apply">Try again</button>
       </div>
@@ -93,7 +93,14 @@ export default {
       } catch (err) {
         console.error("Error saving locked measurements:", err)
         this.isLoading = false
-        this.saveError = "Could not save locked measurements. Check the connection or return to step 4 and fetch values."
+        if (err.status === 400) {
+          this.saveError = "The locked measurements are invalid. Return to step 4 and fetch values again."
+        } else if (err.status) {
+          this.saveError = "The device could not save locked measurements. Try again or check device storage."
+        } else {
+          this.saveError =
+            "Could not confirm the locked measurements were saved. Check the device connection and try again."
+        }
         return
       }
 
@@ -110,8 +117,21 @@ export default {
       } catch (err) {
         console.error("Error saving config:", err)
         this.isLoading = false
-        this.saveError =
-          "Could not save your configuration. Check the connection and try again. The locked measurement snapshot may already have been saved."
+        if (err.code === "configuration_validation_failed") {
+          this.saveError =
+            "The device could not validate the configuration. Check the settings for invalid values or formatting, and verify any required measurement data."
+        } else if (err.code === "configuration_storage_failed") {
+          this.saveError = "The device could not write the configuration. Check device storage and try again."
+        } else if (err.status) {
+          this.saveError = `The device reported an error while applying the configuration (HTTP ${err.status}). Check the device logs.`
+        } else if (err.code === "timeout") {
+          this.saveError =
+            "The device did not respond in time. Check the connection; the configuration may already have been applied. Verify it before retrying."
+        } else {
+          this.saveError =
+            "Could not receive a response from the device. Check the connection; the configuration may already have been applied. Verify it before retrying."
+        }
+        this.saveError += " The locked measurement snapshot may already have been saved."
       }
     },
     requestReboot() {

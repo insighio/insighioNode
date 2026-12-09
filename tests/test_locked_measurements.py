@@ -367,6 +367,43 @@ def test_web_save_keeps_snapshot_out_of_cloud_configuration_log(web_resources):
     assert namespace["LockedMeasurements"]().get({}) == ({"new_sensor": "Cel"}, 200)
 
 
+def test_web_save_reports_configuration_validation_failure(web_resources, monkeypatch):
+    namespace, handler, _, files, _ = web_resources
+    monkeypatch.setattr(logging, "exception", lambda *args: None)
+    data = {
+        "queryParams": {"network": "wifi", "period": "1+"},
+        "encodedParams": {},
+        "requestFileSystemOptimization": "false",
+    }
+    assert namespace["Config"]().post(data) == ({"error": "configuration_validation_failed"}, 500)
+    assert handler.config_file not in files
+
+
+@pytest.mark.parametrize("failure", ["write", "rename"])
+def test_web_save_reports_storage_failure_without_installing_config(web_resources, monkeypatch, failure):
+    namespace, handler, utils, files, _ = web_resources
+    monkeypatch.setattr(utils, "writeToFile" if failure == "write" else "renameFile", lambda *args: False)
+    data = {
+        "queryParams": {"network": "wifi"},
+        "encodedParams": {},
+        "requestFileSystemOptimization": "false",
+    }
+    assert namespace["Config"]().post(data) == ({"error": "configuration_storage_failed"}, 500)
+    assert handler.config_file not in files
+
+
+def test_web_save_reports_unexpected_failure_without_exposing_exception(web_resources, monkeypatch):
+    namespace, handler, _, _, _ = web_resources
+    monkeypatch.setattr(logging, "exception", lambda *args: None)
+
+    def fail(*args):
+        raise RuntimeError("sensitive detail")
+
+    monkeypatch.setattr(handler, "apply_configuration", fail)
+    data = {"queryParams": {"network": "wifi"}, "requestFileSystemOptimization": "false"}
+    assert namespace["Config"]().post(data) == ({"error": "configuration_apply_failed"}, 500)
+
+
 def test_snapshot_api_rejects_invalid_data_and_write_failure(web_resources, monkeypatch):
     namespace, _, utils, _, locked_file = web_resources
     api = namespace["LockedMeasurements"]()
