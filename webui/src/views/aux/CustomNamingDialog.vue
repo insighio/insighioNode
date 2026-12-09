@@ -29,10 +29,10 @@
           current values from the device; this can take up to a minute.
         </p>
         <p id="naming-alias-hint" class="naming-hint">Aliases may contain only letters, numbers and - _ / .</p>
-        <p class="naming-hint">
+        <!--p class="naming-hint">
           Remove clears the alias, custom unit and lock entry when you save, not sensor readings. Fetching can restore
           the row with defaults. Removing the last locked row turns locking off.
-        </p>
+        </p-->
         <p class="sr-only" role="status">{{ removalStatus }}</p>
 
         <div class="naming-lock">
@@ -52,10 +52,7 @@
           <p v-if="!lockSupported" class="naming-hint">
             Locking is available for Wi-Fi and cellular only. Any saved lock is retained but inactive on this network.
           </p>
-          <p v-else class="naming-hint">
-            Lock the measurements returned by the device. Fetch values before locking; refresh and update the lock
-            explicitly to change the saved list.
-          </p>
+          <p v-else class="naming-hint">Lock the measurements returned by the device. Fetch values before locking.</p>
           <div class="naming-lock-fallback">
             <label for="naming-lock-missing-value">Value for missing measurements</label>
             <input
@@ -70,6 +67,7 @@
           </div>
           <div v-if="lockEnabled">
             <span class="naming-hint">{{ Object.keys(lockedMeasurements).length }} measurements locked.</span>
+            <!--span class="naming-hint">{{ Object.keys(lockedMeasurements).length }} measurements locked.</span>
             <button
               type="button"
               class="btn btn-sm"
@@ -77,7 +75,7 @@
               @click="updateLock"
             >
               Update locked measurements
-            </button>
+            </button-->
           </div>
         </div>
 
@@ -114,7 +112,7 @@
                 <th scope="col">Alias</th>
                 <th scope="col">Unit</th>
                 <th scope="col">Value</th>
-                <th scope="col">Actions</th>
+                <th scope="col" class="naming-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -647,10 +645,12 @@ export default {
 
     storeData() {
       this.clearCookies()
+
       this.$storage.set("meas-name-ext-mapping", this.getAliasUnitPairs())
       this.$storage.set("meas-locked", this.lockEnabled ? "True" : "False")
       this.$storage.set("meas-lock-missing-value", this.lockMissingValue)
       if (this.lockEnabled) {
+        this.updateLock()
         this.$storage.set("meas-lock-snapshot", this.lockedMeasurements)
       } else {
         this.$storage.remove("meas-lock-snapshot")
@@ -894,6 +894,10 @@ export default {
   opacity: 0.6;
 }
 
+.naming-fieldset legend.sr-only {
+  display: block;
+}
+
 .naming-table th,
 .naming-table td {
   vertical-align: top;
@@ -908,8 +912,13 @@ export default {
 
 .naming-table .naming-value {
   padding-top: 1.1rem;
-  white-space: nowrap;
   color: var(--ui-muted);
+}
+
+.naming-table .naming-actions {
+  width: 5rem;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .naming-table tbody tr:nth-child(odd) {
@@ -984,7 +993,7 @@ export default {
 
   .naming-table tbody tr.naming-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 0.5rem 0.75rem;
     margin-bottom: 0.75rem;
     padding: 0.75rem;
@@ -1028,10 +1037,7 @@ export default {
 
   .naming-table .naming-actions {
     grid-column: 1 / -1;
-  }
-
-  .naming-actions .naming-remove {
-    width: 100%;
+    width: auto;
   }
 
   .modal-footer.naming-footer {
