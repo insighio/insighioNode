@@ -5,15 +5,6 @@ from utils import locked_measurements
 
 _name_mapping = cfg.get("_MEAS_NAME_EXT_MAPPING")
 
-# fallback for backward compatibility
-if _name_mapping is None and cfg.has("_MEAS_NAME_MAPPING"):
-    _name_mapping = cfg.get("_MEAS_NAME_MAPPING")
-    _name_mapping_extended = {}
-    if _name_mapping is not None:
-        for key, value in _name_mapping.items():
-            _name_mapping_extended[key] = {"alias": value, "unit": None}
-    _name_mapping = _name_mapping_extended
-
 
 def get_meas_name(or_name):
     if cfg.is_temp():

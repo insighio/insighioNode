@@ -91,7 +91,6 @@ configDict = {
     "_MEAS_I2C_2": "meas_i2c_2",
     "_MEAS_KEYVALUE": "meas_keyvalue",
     "_MEAS_LOCKED": "meas_locked",
-    "_MEAS_NAME_MAPPING": "meas_name_mapping",
     "_MEAS_NAME_EXT_MAPPING": "meas_name_ext_mapping",
     "_MEAS_NETWORK_STAT_ENABLE": "meas_network_stat",
     "_MEAS_SCALE_ENABLED": "meas_scale_enabled",

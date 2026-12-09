@@ -28,9 +28,6 @@ _SCHEDULED_TIMESTAMP_B_SECOND = <scheduled-time-b>
 _MEAS_KEYVALUE=<meas-keyvalue>
 
 """ Explicit Key-Value Pairs """
-_MEAS_NAME_MAPPING=<meas-name-mapping>
-
-""" Explicit Key-Value Pairs """
 _MEAS_NAME_EXT_MAPPING=<meas-name-ext-mapping>
 
 """ Enable the locally stored measurement snapshot """
