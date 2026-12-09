@@ -745,6 +745,22 @@ export default {
   font-size: 0.75rem;
 }
 
+.naming-lock {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(24, 110, 100, 0.25);
+  border-radius: 8px;
+  background: #f3f9f8;
+}
+
+.naming-lock > .naming-hint {
+  margin-bottom: 0.5rem;
+}
+
+.naming-lock > .naming-hint:last-child {
+  margin-bottom: 0;
+}
+
 .naming-loading {
   margin-bottom: 1rem;
   padding: 0.75rem 1rem;
