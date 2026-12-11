@@ -34,13 +34,7 @@ _adc_config = []
 _pulse_counter_config = []
 _pcnt_active = True
 
-_modbus_reg_quantity_per_format = {
-    "uint16": 1,
-    "int16": 1,
-    "uint32": 2,
-    "int32": 2,
-    "float": 2,
-}
+_modbus_reg_quantity_per_format = {"uint16": 1, "int16": 1, "uint32": 2, "int32": 2, "float": 2, "longint": 4, "ulongint": 4, "double": 4}
 
 _modbus_struct_format_options = {
     "uint16": "H",
@@ -48,6 +42,9 @@ _modbus_struct_format_options = {
     "uint32": "I",
     "int32": "i",
     "float": "f",
+    "longint": "q",
+    "ulongint": "Q",
+    "double": "d",
 }
 
 CONST_SHIELD_V1 = cfg.get("_CONST_SHIELD_ENVIRO")

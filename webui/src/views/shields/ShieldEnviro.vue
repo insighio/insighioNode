@@ -381,7 +381,10 @@ export default {
         { value: "uint16", label: "Unsigned Int (16b)" },
         { value: "int32", label: "Signed Int (32b)" },
         { value: "uint32", label: "Unsigned Int (32b)" },
-        { value: "float", label: "Single Precision Float (32b)" }
+        { value: "float", label: "Single Precision Float (32b)" },
+        { value: "longint", label: "Signed Int (64b)" },
+        { value: "ulongint", label: "Unsigned Int (64b)" },
+        { value: "double", label: "Double Precision Float (64b)" }
       ],
       modbusDecimalDigits: [
         { value: 0, label: "-" },
