@@ -40,11 +40,7 @@
             <input
               type="checkbox"
               :checked="lockEnabled"
-              :disabled="
-                isLoading ||
-                !lockSupported ||
-                (!lockEnabled && !hasFetchedValues && !Object.keys(lockedMeasurements).length)
-              "
+              :disabled="isLoading || !lockSupported"
               @change="setLockEnabled($event.target.checked)"
             />
             <i class="form-icon"></i> Lock measurements
@@ -577,6 +573,9 @@ export default {
                   })
                 }
               })
+              if (this.lockEnabled) {
+                this.updateLock()
+              }
               this.measurements.sort((a, b) => a.name.localeCompare(b.name))
 
               this.isSaveButtonVisible = true
@@ -650,7 +649,6 @@ export default {
       this.$storage.set("meas-locked", this.lockEnabled ? "True" : "False")
       this.$storage.set("meas-lock-missing-value", this.lockMissingValue)
       if (this.lockEnabled) {
-        this.updateLock()
         this.$storage.set("meas-lock-snapshot", this.lockedMeasurements)
       } else {
         this.$storage.remove("meas-lock-snapshot")
@@ -679,7 +677,7 @@ export default {
 
       if (this.lockEnabled) {
         if (!Object.keys(this.lockedMeasurements).length) {
-          showAlert("Fetch values and update the locked measurements before continuing.", { type: "warning" })
+          showAlert("Fetch values before continuing to enable measurement locking.", { type: "warning" })
           return false
         }
         const names = new Set()
