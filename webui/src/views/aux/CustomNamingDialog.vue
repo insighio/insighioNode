@@ -250,7 +250,7 @@ export default {
       return new Set(this.unitOptions.map((unitObj) => unitObj.unit))
     },
     lockSupported() {
-      return ["wifi", "cellular"].includes(this.$storage.get("network"))
+      return ["wifi", "cellular"].includes(this.$storage.get("network")) || !this.$storage.get("network")
     },
     hasFetchedValues() {
       return this.rawMeasurementsRetrieved && Object.keys(this.rawMeasurementsRetrieved).length > 0
