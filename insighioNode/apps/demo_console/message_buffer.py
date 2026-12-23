@@ -158,22 +158,22 @@ def parse_stored_measurements_and_upload(network, current_measurement):
 
                         update_timestamp_based_on_diff_dt(data, True)
 
+                        completed_without_errors = True
+
                         if utils.get_var_from_module(network, "is_secondary_transfer_protocol_enabled"):
                             message_sec = network.create_secondary_message(cfg.get("device_id"), data)
                             message_sec_send_status = network.send_secondary_message(cfg, message_sec)
                             logging.debug("Secondary message send status: " + str(message_sec_send_status))
                             data["secondary_message_send_status"] = {"value": 1 if message_sec_send_status else 0}
-                        else:
-                            message_sec_send_status = True
+                            completed_without_errors &= message_sec_send_status
+                            logging.debug("Secondary Message send status: {}".format(message_sec_send_status))
 
                         message = network.create_message(cfg.get("device_id"), data)
                         message_send_status = network.send_message(cfg, message)
 
-                        completed_without_errors &= message_send_status or message_sec_send_status
+                        completed_without_errors &= message_send_status
 
-                        logging.debug(
-                            "Message send status: {}, message_sec_send_status: {}".format(message_send_status, message_sec_send_status)
-                        )
+                        logging.debug("Message send status: {}".format(message_send_status))
 
                         # Preserve the existing handling of unconfirmed modem transmissions.
                         keep_message = completed_without_errors is not None and not completed_without_errors
