@@ -123,12 +123,16 @@ def parse_stored_measurements_and_upload(network, current_measurement):
         elif utils.existsFlagFile(upload_file_name) and utils.existsFlagFile(storage_file_name):
             logging.info("Resuming interrupted upload; active measurements kept for the next upload")
 
-    if not utils.existsFlagFile(upload_file_name) and not utils.existsFlagFile(storage_file_name + ".up"):
+    if (
+        not utils.existsFlagFile(upload_file_name)
+        and not utils.existsFlagFile(storage_file_name + ".up")
+        and not utils.existsFlagFile(storage_file_name + ".err")
+    ):
         return
 
     completed_without_errors = True
 
-    for source in (upload_file_name, storage_file_name):
+    for source in (upload_file_name, storage_file_name, error_file):
         if not utils.existsFlagFile(source):
             continue
 
@@ -182,14 +186,12 @@ def parse_stored_measurements_and_upload(network, current_measurement):
                         logging.info("Failed message appended for future upload: " + line)
                         with mutex:
                             if not utils.appendToFlagFile(error_file, line + "\n"):
-                                raise OSError("Unable to retain failed measurement")
+                                logging.error("Unable to retain failed measurement")
 
             with mutex:
-                if not utils.deleteFlagFile(source):
-                    return False
+                utils.deleteFlagFile(source)
         except Exception as e:
             logging.exception(e, "error processing stored measurements: [{}]".format(source))
-            return False
 
     # Attempt to delete the error file if all messages were successfully processed.
     if completed_without_errors:
