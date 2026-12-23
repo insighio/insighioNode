@@ -336,14 +336,14 @@ def add_explicit_key_values(measurements):
         pass
 
 
-def storeMeasurement(measurements, force_store=False, do_timestamp=True):
-    if cfg.get("_BATCH_UPLOAD_MESSAGE_BUFFER") is None and not force_store:
-        logging.error("Batch upload not activated, ignoring")
-        return False
+# def storeMeasurement(measurements, force_store=False, do_timestamp=True):
+#     if cfg.get("_BATCH_UPLOAD_MESSAGE_BUFFER") is None and not force_store:
+#         logging.error("Batch upload not activated, ignoring")
+#         return False
 
-    if do_timestamp:
-        message_buffer.timestamp_measurements(measurements)
-    return message_buffer.store_measurement(measurements, force_store)
+#     if do_timestamp:
+#         message_buffer.timestamp_measurements(measurements)
+#     return message_buffer.store_measurement(measurements, force_store)
 
 
 def executePostConnectionOperations():

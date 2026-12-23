@@ -7,6 +7,7 @@ import utime
 import _thread
 
 storage_file_name = "measurements.log"
+CURRENT_MEAS_TEMP = "measurement.current"
 MAX_NUMBER_OF_FORCED_MESSAGES = 1000
 
 message_buffer_size = cfg.get("_BATCH_UPLOAD_MESSAGE_BUFFER")
@@ -17,7 +18,7 @@ from device_info.rtc import system_time, _ESP32_SYS_TIME_OFFSET
 
 
 def buffered_measurements_count():
-    return utils.countFlagFileLines(storage_file_name)
+    return utils.countFlagFileLines(storage_file_name) + utils.countFlagFileLines(CURRENT_MEAS_TEMP)
 
 
 def calculate_MAX_NUMBER_OF_FORCED_MESSAGES():
@@ -89,23 +90,41 @@ def store_measurement(measurements, force_store=False):
     return False
 
 
-# def update_last_stored_measurement(updated_measurement):
-#     global mutex
-#     with mutex:
-#         lines = utils.readFromFlagFile(storage_file_name)
-#         if not lines:
-#             return None
-#         lines = lines.split("\n")
-#         last_stored_measurement = lines[-2:-1]
-#         lines = lines[:-2]
+def keep_temp_measurement(measurements):
+    try:
+        data = json.dumps(measurements) + "\n"
+        with mutex:
+            utils.writeToFlagFile(CURRENT_MEAS_TEMP, data)
+            return True
+    except Exception as e:
+        logging.exception(e, "Exception while storing temporary measurement:")
+        return False
 
-#         measurement = json.loads(last_stored_measurement[0])
-#         if "dt" in measurement:
-#             print("updating dt field of last stored measurement")
-#             updated_measurement["dt"] = measurement["dt"]
 
-#         lines.append(json.dumps(updated_measurement))
-#         utils.writeToFlagFile(storage_file_name, "\n".join(lines) + "\n")
+def read_temp_measurement():
+    try:
+        with mutex:
+            data = utils.readFromFlagFile(CURRENT_MEAS_TEMP)
+        if data:
+            return json.loads(data)
+        return None
+    except Exception as e:
+        logging.exception(e, "Exception while reading temporary measurement:")
+        return None
+
+
+def move_temp_measurement_to_storage():
+    try:
+        with mutex:
+            data = utils.readFromFlagFile(CURRENT_MEAS_TEMP)
+            if data:
+                utils.appendToFlagFile(storage_file_name, data)
+                utils.deleteFlagFile(CURRENT_MEAS_TEMP)
+                return True
+        return False
+    except Exception as e:
+        logging.exception(e, "Exception while moving temporary measurement to storage:")
+        return False
 
 
 def parse_stored_measurements_and_upload(network, current_measurement):
@@ -148,13 +167,11 @@ def parse_stored_measurements_and_upload(network, current_measurement):
                         # if "dt" in data and data["dt"]["value"] == current_measurement["dt"]["value"]:
                         #     data = current_measurement.copy()
                         # data holds the measurement to be uploaded. if current_measurement is a superset of it, use current_measurement instead
-                        if all(k in current_measurement and current_measurement[k] == v for k, v in data.items()):
-                            data = current_measurement.copy()
-                            logging.debug("Using current measurement as it is a superset of stored data")
+                        # if all(k in current_measurement and current_measurement[k] == v for k, v in data.items()):
+                        #     data = current_measurement.copy()
+                        #     logging.debug("Using current measurement as it is a superset of stored data")
 
                         update_timestamp_based_on_diff_dt(data, True)
-
-                        completed_without_errors = True
 
                         if utils.get_var_from_module(network, "is_secondary_transfer_protocol_enabled"):
                             message_sec = network.create_secondary_message(cfg.get("device_id"), data)
@@ -172,7 +189,7 @@ def parse_stored_measurements_and_upload(network, current_measurement):
                         logging.debug("Message send status: {}".format(message_send_status))
 
                         # Preserve the existing handling of unconfirmed modem transmissions.
-                        keep_message = completed_without_errors is not None and not completed_without_errors
+                        keep_message = not completed_without_errors
                     except Exception as e:
                         logging.exception(e, "error reading line: [{}]".format(line))
                         completed_without_errors = False

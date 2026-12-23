@@ -20,7 +20,7 @@ def calculate_baseline(asm330Obj):
     statsZ = running_stats.RunningStats()
 
     for i in range(0, 1000):
-        (asm330_accX, asm330_accY, asm330_accZ) = asm330Obj.get_reading(True)
+        asm330_accX, asm330_accY, asm330_accZ = asm330Obj.get_reading(True)
         if asm330_accX is None or asm330_accY is None or asm330_accZ is None:
             continue
 
@@ -41,7 +41,9 @@ def storeAccelerometerMeasurement(measurement, statsX, statsY, statsZ, dev_is_op
     set_value_float(measurement, "vibration_total", current_total, SenmlUnits.SENML_UNIT_ACCELERATION)
 
     if do_store_measurement:
-        storeMeasurement(measurement, True)
+        from .message_buffer import store_measurement
+
+        store_measurement(measurement, True)
 
 
 def read_accelerometer(measurements=None, single_measurement=False):
@@ -70,7 +72,7 @@ def read_accelerometer(measurements=None, single_measurement=False):
     statsZ = running_stats.RunningStats()
 
     if single_measurement:
-        (asm330_accX, asm330_accY, asm330_accZ) = (None, None, None)
+        asm330_accX, asm330_accY, asm330_accZ = (None, None, None)
         next_wdt_reset_ms = ticks_add(ticks_ms(), 1000)
 
         while asm330_accX is None or asm330_accY is None or asm330_accZ is None:
@@ -78,7 +80,7 @@ def read_accelerometer(measurements=None, single_measurement=False):
             if ticks_diff(now, next_wdt_reset_ms) >= 0:
                 wdt_reset()
                 next_wdt_reset_ms = ticks_add(now, 1000)
-            (asm330_accX, asm330_accY, asm330_accZ) = asm330.get_reading(False)
+            asm330_accX, asm330_accY, asm330_accZ = asm330.get_reading(False)
             sleep_ms(1)
 
         if asm330_accX is None or asm330_accY is None or asm330_accZ is None:
@@ -101,7 +103,7 @@ def read_accelerometer(measurements=None, single_measurement=False):
     previous_reported_total = []
     dev_is_operating = -1
     idle_value = 100000  # intentionally big value to drop exclude it in the iteration of min calculation
-    (baseX, baseY, baseZ) = calculate_baseline(asm330)
+    baseX, baseY, baseZ = calculate_baseline(asm330)
     next_wdt_reset_ms = ticks_add(ticks_ms(), 1000)
 
     while 1:
@@ -110,7 +112,7 @@ def read_accelerometer(measurements=None, single_measurement=False):
             wdt_reset()
             next_wdt_reset_ms = ticks_add(now, 1000)
 
-        (asm330_accX, asm330_accY, asm330_accZ) = asm330.get_reading(True)
+        asm330_accX, asm330_accY, asm330_accZ = asm330.get_reading(True)
         if asm330_accX is None or asm330_accY is None or asm330_accZ is None:
             sleep_ms(1)
             continue
@@ -166,7 +168,7 @@ def read_accelerometer(measurements=None, single_measurement=False):
             statsY.clear()
             statsZ.clear()
 
-            (baseX, baseY, baseZ) = calculate_baseline(asm330)
+            baseX, baseY, baseZ = calculate_baseline(asm330)
 
             next_report = ticks_add(now, REPORT_PERIOD_MS)
 

@@ -136,6 +136,9 @@ def executeMeasureAndUploadLoop():
         message_buffer.timestamp_measurements(timestamp_obj, do_round_measurement_timestamp_in_minutes)
 
         scenario_utils.pause_background_measurements()
+
+        message_buffer.move_temp_measurement_to_storage()
+
         scenario_utils.execute_battery_setup()
 
         # None: connection not executed
@@ -171,7 +174,8 @@ def executeMeasureAndUploadLoop():
         # if the RTC is OK, timestamp message
         # measurementStored = True
         # if buffered_upload_enabled:
-        measurementStored = scenario_utils.storeMeasurement(measurements, True, False)
+
+        measurementStored = message_buffer.keep_temp_measurement(measurements)  # scenario_utils.storeMeasurement(measurements, True, False)
         # if always on, do run connect and upload
         # else run connection only if measurement was not stored
 
@@ -370,11 +374,12 @@ def executeConnectAndUpload(cfg, measurements, is_first_run, light_sleep_on):
         SenmlSecondaryUnits.SENML_SEC_UNIT_MILLISECOND,
     )
 
-    # message_buffer.update_last_stored_measurement(measurements)
-
     try:
         if is_first_run:
             logging.debug("Network [" + selected_network + "] connected: " + str(is_connected))
+
+        message_buffer.keep_temp_measurement(measurements)
+        message_buffer.move_temp_measurement_to_storage()
 
         if is_connected:
             device_info.set_led_color("green")
