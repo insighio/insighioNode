@@ -123,16 +123,12 @@ def parse_stored_measurements_and_upload(network, current_measurement):
         elif utils.existsFlagFile(upload_file_name) and utils.existsFlagFile(storage_file_name):
             logging.info("Resuming interrupted upload; active measurements kept for the next upload")
 
-    if (
-        not utils.existsFlagFile(upload_file_name)
-        and not utils.existsFlagFile(storage_file_name + ".up")
-        and not utils.existsFlagFile(storage_file_name + ".err")
-    ):
+    if not utils.existsFlagFile(upload_file_name) and not utils.existsFlagFile(storage_file_name + ".up"):
         return
 
     completed_without_errors = True
 
-    for source in (upload_file_name, storage_file_name, error_file):
+    for source in (upload_file_name, storage_file_name):
         if not utils.existsFlagFile(source):
             continue
 
